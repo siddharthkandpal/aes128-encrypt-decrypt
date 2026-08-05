@@ -111,8 +111,135 @@ assign temp_b1_col0_s2 = col0_s2[7] ? ({col0_s2[6:0],1'b0} ^ 8'h1B) : {col0_s2[6
 assign mul_b1_col0_s2  = temp_b1_col0_s2 ^ col0_s2;
 
 //col0_s3 stays the same
-
 assign o_col0_s1 = col0_s0 ^ mul_b1_col0_s1 ^ mul_b1_col0_s2 ^ col0_s3;
 
+//NEW B2:
+//C X R:
+//[b0] * [2 3 1 1] = o_col0_s0
+//[b1]   [1 2 3 1] = o_col0_s1
+//[b2]   [1 1 2 3] = *o_col0_s2 
+//[b3]   [3 1 1 2] = o_col0_s3
+//c0s0 XOR c0s1 XOR Mul*2*c0s2 XOR MUL*3*c0s3
+
+wire [7:0] mul_b2_col0_s2;
+assign mul_b2_col0_s2 = col0_s2[7] ? ({col0_s2[6:0],1'b0} ^ 8'h1B) : {col0_s2[6:0],1'b0} ;
+
+wire [7:0] mul_b2_col0_s3, temp_b2_col0_s3;
+assign temp_b2_col0_s3 = col0_s3[7] ? ({col0_s3[6:0],1'b0} ^ 8'h1B) : {col0_s3[6:0],1'b0} ;
+assign mul_b2_col0_s3 = temp_b2_col0_s3 ^ col0_s3;
+
+assign o_col0_s2 = col0_s0 ^ col0_s1 ^ mul_b2_col0_s2 ^ mul_b2_col0_s3;
+
+// ---- col0 row3 (o_col0_s3): 3,1,1,2 ----
+wire [7:0] temp_b3_col0_s0, mul_b3_col0_s0;
+assign temp_b3_col0_s0 = col0_s0[7] ? ({col0_s0[6:0],1'b0} ^ 8'h1B) : {col0_s0[6:0],1'b0};
+assign mul_b3_col0_s0 = temp_b3_col0_s0 ^ col0_s0;
+wire [7:0] mul_b3_col0_s3;
+assign mul_b3_col0_s3 = col0_s3[7] ? ({col0_s3[6:0],1'b0} ^ 8'h1B) : {col0_s3[6:0],1'b0};
+assign o_col0_s3 = mul_b3_col0_s0 ^ col0_s1 ^ col0_s2 ^ mul_b3_col0_s3;
+
+// ==== col1 ====
+// col1 row0 (o_col1_s0): (2, 3, 1, 1)
+wire [7:0] mul_b0_col1_s0;
+assign mul_b0_col1_s0 = col1_s0[7] ? ({col1_s0[6:0],1'b0} ^ 8'h1B) : {col1_s0[6:0],1'b0};
+wire [7:0] temp_b0_col1_s1, mul_b0_col1_s1;
+assign temp_b0_col1_s1 = col1_s1[7] ? ({col1_s1[6:0],1'b0} ^ 8'h1B) : {col1_s1[6:0],1'b0};
+assign mul_b0_col1_s1 = temp_b0_col1_s1 ^ col1_s1;
+assign o_col1_s0 = mul_b0_col1_s0 ^ mul_b0_col1_s1 ^ col1_s2 ^ col1_s3;
+
+// col1 row1 (o_col1_s1): (1, 2, 3, 1)
+wire [7:0] mul_b1_col1_s1;
+assign mul_b1_col1_s1 = col1_s1[7] ? ({col1_s1[6:0],1'b0} ^ 8'h1B) : {col1_s1[6:0],1'b0};
+wire [7:0] temp_b1_col1_s2, mul_b1_col1_s2;
+assign temp_b1_col1_s2 = col1_s2[7] ? ({col1_s2[6:0],1'b0} ^ 8'h1B) : {col1_s2[6:0],1'b0};
+assign mul_b1_col1_s2 = temp_b1_col1_s2 ^ col1_s2;
+assign o_col1_s1 = col1_s0 ^ mul_b1_col1_s1 ^ mul_b1_col1_s2 ^ col1_s3;
+
+// col1 row2 (o_col1_s2): (1, 1, 2, 3)
+wire [7:0] mul_b2_col1_s2;
+assign mul_b2_col1_s2 = col1_s2[7] ? ({col1_s2[6:0],1'b0} ^ 8'h1B) : {col1_s2[6:0],1'b0};
+wire [7:0] temp_b2_col1_s3, mul_b2_col1_s3;
+assign temp_b2_col1_s3 = col1_s3[7] ? ({col1_s3[6:0],1'b0} ^ 8'h1B) : {col1_s3[6:0],1'b0};
+assign mul_b2_col1_s3 = temp_b2_col1_s3 ^ col1_s3;
+assign o_col1_s2 = col1_s0 ^ col1_s1 ^ mul_b2_col1_s2 ^ mul_b2_col1_s3;
+
+// col1 row3 (o_col1_s3): (3, 1, 1, 2)
+wire [7:0] temp_b3_col1_s0, mul_b3_col1_s0;
+assign temp_b3_col1_s0 = col1_s0[7] ? ({col1_s0[6:0],1'b0} ^ 8'h1B) : {col1_s0[6:0],1'b0};
+assign mul_b3_col1_s0 = temp_b3_col1_s0 ^ col1_s0;
+wire [7:0] mul_b3_col1_s3;
+assign mul_b3_col1_s3 = col1_s3[7] ? ({col1_s3[6:0],1'b0} ^ 8'h1B) : {col1_s3[6:0],1'b0};
+assign o_col1_s3 = mul_b3_col1_s0 ^ col1_s1 ^ col1_s2 ^ mul_b3_col1_s3;
+
+// ==== col2 ====
+// col2 row0 (o_col2_s0): (2, 3, 1, 1)
+wire [7:0] mul_b0_col2_s0;
+assign mul_b0_col2_s0 = col2_s0[7] ? ({col2_s0[6:0],1'b0} ^ 8'h1B) : {col2_s0[6:0],1'b0};
+wire [7:0] temp_b0_col2_s1, mul_b0_col2_s1;
+assign temp_b0_col2_s1 = col2_s1[7] ? ({col2_s1[6:0],1'b0} ^ 8'h1B) : {col2_s1[6:0],1'b0};
+assign mul_b0_col2_s1 = temp_b0_col2_s1 ^ col2_s1;
+assign o_col2_s0 = mul_b0_col2_s0 ^ mul_b0_col2_s1 ^ col2_s2 ^ col2_s3;
+
+// col2 row1 (o_col2_s1): (1, 2, 3, 1)
+wire [7:0] mul_b1_col2_s1;
+assign mul_b1_col2_s1 = col2_s1[7] ? ({col2_s1[6:0],1'b0} ^ 8'h1B) : {col2_s1[6:0],1'b0};
+wire [7:0] temp_b1_col2_s2, mul_b1_col2_s2;
+assign temp_b1_col2_s2 = col2_s2[7] ? ({col2_s2[6:0],1'b0} ^ 8'h1B) : {col2_s2[6:0],1'b0};
+assign mul_b1_col2_s2 = temp_b1_col2_s2 ^ col2_s2;
+assign o_col2_s1 = col2_s0 ^ mul_b1_col2_s1 ^ mul_b1_col2_s2 ^ col2_s3;
+
+// col2 row2 (o_col2_s2): (1, 1, 2, 3)
+wire [7:0] mul_b2_col2_s2;
+assign mul_b2_col2_s2 = col2_s2[7] ? ({col2_s2[6:0],1'b0} ^ 8'h1B) : {col2_s2[6:0],1'b0};
+wire [7:0] temp_b2_col2_s3, mul_b2_col2_s3;
+assign temp_b2_col2_s3 = col2_s3[7] ? ({col2_s3[6:0],1'b0} ^ 8'h1B) : {col2_s3[6:0],1'b0};
+assign mul_b2_col2_s3 = temp_b2_col2_s3 ^ col2_s3;
+assign o_col2_s2 = col2_s0 ^ col2_s1 ^ mul_b2_col2_s2 ^ mul_b2_col2_s3;
+
+// col2 row3 (o_col2_s3): (3, 1, 1, 2)
+wire [7:0] temp_b3_col2_s0, mul_b3_col2_s0;
+assign temp_b3_col2_s0 = col2_s0[7] ? ({col2_s0[6:0],1'b0} ^ 8'h1B) : {col2_s0[6:0],1'b0};
+assign mul_b3_col2_s0 = temp_b3_col2_s0 ^ col2_s0;
+wire [7:0] mul_b3_col2_s3;
+assign mul_b3_col2_s3 = col2_s3[7] ? ({col2_s3[6:0],1'b0} ^ 8'h1B) : {col2_s3[6:0],1'b0};
+assign o_col2_s3 = mul_b3_col2_s0 ^ col2_s1 ^ col2_s2 ^ mul_b3_col2_s3;
+
+// ==== col3 ====
+// col3 row0 (o_col3_s0): (2, 3, 1, 1)
+wire [7:0] mul_b0_col3_s0;
+assign mul_b0_col3_s0 = col3_s0[7] ? ({col3_s0[6:0],1'b0} ^ 8'h1B) : {col3_s0[6:0],1'b0};
+wire [7:0] temp_b0_col3_s1, mul_b0_col3_s1;
+assign temp_b0_col3_s1 = col3_s1[7] ? ({col3_s1[6:0],1'b0} ^ 8'h1B) : {col3_s1[6:0],1'b0};
+assign mul_b0_col3_s1 = temp_b0_col3_s1 ^ col3_s1;
+assign o_col3_s0 = mul_b0_col3_s0 ^ mul_b0_col3_s1 ^ col3_s2 ^ col3_s3;
+
+// col3 row1 (o_col3_s1): (1, 2, 3, 1)
+wire [7:0] mul_b1_col3_s1;
+assign mul_b1_col3_s1 = col3_s1[7] ? ({col3_s1[6:0],1'b0} ^ 8'h1B) : {col3_s1[6:0],1'b0};
+wire [7:0] temp_b1_col3_s2, mul_b1_col3_s2;
+assign temp_b1_col3_s2 = col3_s2[7] ? ({col3_s2[6:0],1'b0} ^ 8'h1B) : {col3_s2[6:0],1'b0};
+assign mul_b1_col3_s2 = temp_b1_col3_s2 ^ col3_s2;
+assign o_col3_s1 = col3_s0 ^ mul_b1_col3_s1 ^ mul_b1_col3_s2 ^ col3_s3;
+
+// col3 row2 (o_col3_s2): (1, 1, 2, 3)
+wire [7:0] mul_b2_col3_s2;
+assign mul_b2_col3_s2 = col3_s2[7] ? ({col3_s2[6:0],1'b0} ^ 8'h1B) : {col3_s2[6:0],1'b0};
+wire [7:0] temp_b2_col3_s3, mul_b2_col3_s3;
+assign temp_b2_col3_s3 = col3_s3[7] ? ({col3_s3[6:0],1'b0} ^ 8'h1B) : {col3_s3[6:0],1'b0};
+assign mul_b2_col3_s3 = temp_b2_col3_s3 ^ col3_s3;
+assign o_col3_s2 = col3_s0 ^ col3_s1 ^ mul_b2_col3_s2 ^ mul_b2_col3_s3;
+
+// col3 row3 (o_col3_s3): (3, 1, 1, 2)
+wire [7:0] temp_b3_col3_s0, mul_b3_col3_s0;
+assign temp_b3_col3_s0 = col3_s0[7] ? ({col3_s0[6:0],1'b0} ^ 8'h1B) : {col3_s0[6:0],1'b0};
+assign mul_b3_col3_s0 = temp_b3_col3_s0 ^ col3_s0;
+wire [7:0] mul_b3_col3_s3;
+assign mul_b3_col3_s3 = col3_s3[7] ? ({col3_s3[6:0],1'b0} ^ 8'h1B) : {col3_s3[6:0],1'b0};
+assign o_col3_s3 = mul_b3_col3_s0 ^ col3_s1 ^ col3_s2 ^ mul_b3_col3_s3;
+
+assign state_out = {o_col0_s0, o_col0_s1, o_col0_s2, o_col0_s3,
+                     o_col1_s0, o_col1_s1, o_col1_s2, o_col1_s3,
+                     o_col2_s0, o_col2_s1, o_col2_s2, o_col2_s3,
+                     o_col3_s0, o_col3_s1, o_col3_s2, o_col3_s3};
 
 endmodule
