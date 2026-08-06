@@ -84,19 +84,19 @@ module aes128_core (
             end
             INIT_ROUND: begin
                 if (round_index == 'd1) 
-                    nstate = ROUNDS;
+                    nstate = ROUND;
                 else nstate = INIT_ROUND; 
             end
             ROUNDS: begin
                 if (round_index == 'd10) 
                     nstate = FINAL_ROUND;
-                else nstate = ROUNDS;
+                else nstate = ROUND;
             end
             FINAL_ROUND: begin
                 nstate = DONE;
             end
             DONE: begin
-                nstate = IDLE;
+                nstate = IDLE;  
             end
             default: begin
                 nstate = IDLE;
