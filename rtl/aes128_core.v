@@ -32,7 +32,18 @@ module aes128_core (
     localparam FINAL_ROUND = 4'd4;
     localparam DONE = 4'd5;
 
+
+    //wire decalrations
+    wire round0_done;
+
+
+    //reg declartations
     reg [3:0] state, nstate;
+    reg [3:0] round_index; // 0..10, incremented every round (including INIT_ROUND and FINAL_ROUND)
+    reg load; // load to pass to key_expansion.v, load new cipher key on this pulse
+
+    //assign statements
+    assign round0_done = (state == INIT_ROUND) ? 1'b1 : 1'b0; //round 0 is done when we are in the INIT_ROUND state
     // ------------------------------------------------------------------
     // State register: holds "the state as of right now." Every stage
     // (SubBytes, ShiftRows, MixColumns, AddRoundKey) reads from this and,
@@ -62,6 +73,7 @@ module aes128_core (
     always@(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             state <= 'd0;
+            nstate <= 'd0;
         end
         else begin
             state <= nstate;
@@ -83,26 +95,35 @@ module aes128_core (
                 nstate = INIT_ROUND;
             end
             INIT_ROUND: begin
-                if (round_index == 'd1) 
-                    nstate = ROUND;
+                if (round0_done) 
+                    nstate = ROUNDS;
                 else nstate = INIT_ROUND; 
             end
             ROUNDS: begin
                 if (round_index == 'd10) 
                     nstate = FINAL_ROUND;
-                else nstate = ROUND;
+                else nstate = ROUNDS;
             end
             FINAL_ROUND: begin
                 nstate = DONE;
             end
             DONE: begin
-                nstate = IDLE;  
+                nstate = IDLE;
             end
             default: begin
                 nstate = IDLE;
             end
         endcase
     end
+
+
+always@(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+            round_index <= 'd0;
+            load <= 'd0;
+        end
+        else begin
+            case(sy)
 
 
 endmodule
