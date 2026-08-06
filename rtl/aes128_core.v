@@ -25,7 +25,14 @@ module aes128_core (
     output wire [127:0] data_out,     // ciphertext (encrypt) or plaintext (decrypt)
     output wire         done
 );
+    localparam IDLE = 4'd0;
+    localparam LOAD = 4'd1;
+    localparam INIT_ROUND = 4'd2;
+    localparam ROUND = 4'd3;
+    localparam FINAL_ROUND = 4'd4;
+    localparam DONE = 4'd5;
 
+    reg [3:0] state, nstate;
     // ------------------------------------------------------------------
     // State register: holds "the state as of right now." Every stage
     // (SubBytes, ShiftRows, MixColumns, AddRoundKey) reads from this and,
@@ -52,16 +59,50 @@ module aes128_core (
         .state_out (ark_result)
     );
 
-    // TODO: instantiate key_expansion, sbox/inv_sbox, shift_rows/
-    // inv_shift_rows, mix_columns/inv_mix_columns the same way -- one
-    // instance each, fed by state_reg (or intermediate wires between
-    // stages within a cycle), reused across rounds.
+    always@(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+            state <= 'd0;
+        end
+        else begin
+            state <= nstate;
+        end 
+    end
 
-    // TODO: implement round-counter FSM (see docs/architecture.md Section 4).
-    // This is the part that decides, each clock cycle: which stage(s) run,
-    // what state_reg gets updated to next (ark_result vs. some other
-    // stage's output), when current_round_key should advance, and when
-    // done/data_out should be driven. That control logic is the real
-    // design work here -- everything above is just plumbing.
+    //State transition logic
+    always@(*) begin
+        case(state)
+            IDLE: begin
+                if(start) begin
+                    nstate = LOAD;
+                end
+                else begin
+                    nstate = IDLE;
+                end
+            end
+            LOAD: begin
+                nstate = INIT_ROUND;
+            end
+            INIT_ROUND: begin
+                if (round_index == 'd1) 
+                    nstate = ROUNDS;
+                else nstate = INIT_ROUND; 
+            end
+            ROUNDS: begin
+                if (round_index == 'd10) 
+                    nstate = FINAL_ROUND;
+                else nstate = ROUNDS;
+            end
+            FINAL_ROUND: begin
+                nstate = DONE;
+            end
+            DONE: begin
+                nstate = IDLE;
+            end
+            default: begin
+                nstate = IDLE;
+            end
+        endcase
+    end
+
 
 endmodule
