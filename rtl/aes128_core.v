@@ -25,10 +25,15 @@ module aes128_core (
     output wire [127:0] data_out,     // ciphertext (encrypt) or plaintext (decrypt)
     output wire         done
 );
+    // data_out just reflects state_reg continuously; it only matters once
+    // done is high (state_reg holds the final ciphertext throughout DONE,
+    // since nothing overwrites it in the DONE case branch below).
+    assign data_out = state_reg;
+    assign done = (state == DONE);
     localparam IDLE = 4'd0;
     localparam LOAD = 4'd1;
     localparam INIT_ROUND = 4'd2;
-    localparam ROUND = 4'd3;
+    localparam ROUNDS = 4'd3;
     localparam FINAL_ROUND = 4'd4;
     localparam DONE = 4'd5;
 
@@ -56,6 +61,9 @@ module aes128_core (
     // TODO: round_key must come from key_expansion.v, indexed by your
     // round counter. Placeholder wire until key_expansion is wired in.
     wire [127:0] current_round_key;
+    wire [127:0] mix_columns_result;
+    wire [127:0] shift_rows_result;
+    wire [127:0] round_key_xor_in;
 
     // ------------------------------------------------------------------
     // add_round_key: ONE instance, reused across all 11 uses (Option A).
@@ -65,15 +73,74 @@ module aes128_core (
     wire [127:0] ark_result;
 
     add_round_key ark_inst (
-        .state_in  (state_reg),
+        .state_in  (round_key_xor_in),
         .round_key (current_round_key),
         .state_out (ark_result)
     );
 
+    key_expansion key_expansion_inst (
+        .clk         (clk),
+        .rst_n       (rst_n),
+        .load        (load),
+        .cipher_key  (key_in),
+        .round_index (round_index),
+        .round_key   (current_round_key)
+    );
+
+    // ------------------------------------------------------------------
+    // SubBytes: 16 sbox instances, one per byte of state_reg. Byte
+    // numbering matches the convention already used in shift_rows.v
+    // (byte0 = MSB state_reg[127:120] ... byte15 = LSB state_reg[7:0]).
+    // SubBytes is a pure substitution -- it doesn't move bytes around --
+    // so sub0..sub15 reassemble in the same order they came in.
+    // ------------------------------------------------------------------
+    wire [7:0] sub0, sub1, sub2, sub3, sub4, sub5, sub6, sub7;
+    wire [7:0] sub8, sub9, sub10, sub11, sub12, sub13, sub14, sub15;
+
+    sbox sbox_inst0  (.in_byte(state_reg[127:120]), .out_byte(sub0));
+    sbox sbox_inst1  (.in_byte(state_reg[119:112]), .out_byte(sub1));
+    sbox sbox_inst2  (.in_byte(state_reg[111:104]), .out_byte(sub2));
+    sbox sbox_inst3  (.in_byte(state_reg[103:96]),  .out_byte(sub3));
+    sbox sbox_inst4  (.in_byte(state_reg[95:88]),   .out_byte(sub4));
+    sbox sbox_inst5  (.in_byte(state_reg[87:80]),   .out_byte(sub5));
+    sbox sbox_inst6  (.in_byte(state_reg[79:72]),   .out_byte(sub6));
+    sbox sbox_inst7  (.in_byte(state_reg[71:64]),   .out_byte(sub7));
+    sbox sbox_inst8  (.in_byte(state_reg[63:56]),   .out_byte(sub8));
+    sbox sbox_inst9  (.in_byte(state_reg[55:48]),   .out_byte(sub9));
+    sbox sbox_inst10 (.in_byte(state_reg[47:40]),   .out_byte(sub10));
+    sbox sbox_inst11 (.in_byte(state_reg[39:32]),   .out_byte(sub11));
+    sbox sbox_inst12 (.in_byte(state_reg[31:24]),   .out_byte(sub12));
+    sbox sbox_inst13 (.in_byte(state_reg[23:16]),   .out_byte(sub13));
+    sbox sbox_inst14 (.in_byte(state_reg[15:8]),    .out_byte(sub14));
+    sbox sbox_inst15 (.in_byte(state_reg[7:0]),     .out_byte(sub15));
+
+    wire [127:0] subbytes_result;
+    assign subbytes_result = {sub0, sub1, sub2, sub3, sub4, sub5, sub6, sub7,
+                               sub8, sub9, sub10, sub11, sub12, sub13, sub14, sub15};
+
+    // ------------------------------------------------------------------
+    // ShiftRows: takes SubBytes' output, reorders bytes.
+    // ------------------------------------------------------------------
+    shift_rows shift_rows_inst (
+        .state_in  (subbytes_result),
+        .state_out (shift_rows_result)
+    );
+
+    // ------------------------------------------------------------------
+    // MixColumns: takes ShiftRows' output. Not used in FINAL_ROUND --
+    // the mux above already routes shift_rows_result straight to
+    // add_round_key for that state, bypassing this.
+    // ------------------------------------------------------------------
+    mix_columns mix_columns_inst (
+        .state_in  (shift_rows_result),
+        .state_out (mix_columns_result)
+    );
+
+    assign round_key_xor_in = (state == INIT_ROUND) ? state_reg : (state == FINAL_ROUND) ? shift_rows_result : mix_columns_result; //in INIT_ROUND, we want to XOR the plaintext/ciphertext with the round key, otherwise we want to XOR the result of the previous round with the round key
+
     always@(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             state <= 'd0;
-            nstate <= 'd0;
         end
         else begin
             state <= nstate;
@@ -100,7 +167,7 @@ module aes128_core (
                 else nstate = INIT_ROUND; 
             end
             ROUNDS: begin
-                if (round_index == 'd10) 
+                if (round_index == 'd9)
                     nstate = FINAL_ROUND;
                 else nstate = ROUNDS;
             end
@@ -123,7 +190,42 @@ always@(posedge clk or negedge rst_n) begin
             load <= 'd0;
         end
         else begin
-            case(sy)
+            case(state)
+                IDLE: begin
+                    round_index <= 'd0;
+                    if(start)
+                    load <= 'd1;
+                    else load <= 'd0;
+                end
+                LOAD: begin
+                    load <= 'd1; //pulse load to key_expansion.v to load new cipher key
+                    state_reg <= data_in; //plaintext, round 0
+                end
+                INIT_ROUND: begin
+                    round_index <= 'd1; //increment round index to 1 for first round
+                    load <= 'd0; //deassert load after pulse in LOAD state
+                    state_reg <= ark_result; //XOR plaintext with round key, round 0
+                end
+                ROUNDS: begin
+                    round_index <= round_index + 1'b1; //increment round index every round
+                    state_reg <= ark_result; //result of SubBytes->ShiftRows->MixColumns->AddRoundKey this round
+                end
+                FINAL_ROUND: begin
+                    round_index <= 'd10; //hold at 10 (already 10 on entry from ROUNDS; DONE resets it anyway)
+                    state_reg <= ark_result; //final round: SubBytes->ShiftRows->AddRoundKey(key10), no MixColumns
+                end
+                DONE: begin
+                    round_index <= 'd0; //reset round index to 0 for next operation
+                end
+                default: begin
+                    round_index <= 'd0;
+                    load <= 'd0;
+                end 
+              endcase
+        end
+    end
+
+
 
 
 endmodule
