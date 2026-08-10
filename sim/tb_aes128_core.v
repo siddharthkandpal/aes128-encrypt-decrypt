@@ -38,6 +38,14 @@ module tb_aes128_core;
     integer i;
     integer pass_count;
 
+    // Dump every signal in this testbench (including everything inside the
+    // dut hierarchy, since $dumpvars(0, ...) is recursive) to a VCD file
+    // for viewing in GTKWave: `gtkwave tb_aes128_core.vcd`.
+    initial begin
+        $dumpfile("tb_aes128_core.vcd");
+        $dumpvars(0, tb_aes128_core);
+    end
+
     initial begin
         keys[0]       = 128'h000102030405060708090a0b0c0d0e0f;
         plaintexts[0] = 128'h00112233445566778899aabbccddeeff;
