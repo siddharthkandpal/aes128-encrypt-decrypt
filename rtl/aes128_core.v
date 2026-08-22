@@ -32,14 +32,16 @@ module aes128_core (
     assign done = (state == DONE);
     localparam IDLE = 4'd0;
     localparam LOAD = 4'd1;
-    localparam INIT_ROUND = 4'd2;
-    localparam ROUNDS = 4'd3;
-    localparam FINAL_ROUND = 4'd4;
-    localparam DONE = 4'd5;
+    localparam WAIT_KEY = 4'd2;
+    localparam INIT_ROUND = 4'd3;
+    localparam ROUNDS = 4'd4;
+    localparam FINAL_ROUND = 4'd5;
+    localparam DONE = 4'd6;
 
 
     //wire decalrations
     wire round0_done;
+    wire key_ready;
 
 
     //reg declartations
@@ -84,7 +86,8 @@ module aes128_core (
         .load        (load),
         .cipher_key  (key_in),
         .round_index (round_index),
-        .round_key   (current_round_key)
+        .round_key   (current_round_key),
+        .key_ready   (key_ready)
     );
 
     // ------------------------------------------------------------------
@@ -159,7 +162,13 @@ module aes128_core (
                 end
             end
             LOAD: begin
-                nstate = INIT_ROUND;
+                nstate = WAIT_KEY;
+            end
+            WAIT_KEY: begin
+                if (key_ready)
+                    nstate = INIT_ROUND;
+                else
+                    nstate = WAIT_KEY;
             end
             INIT_ROUND: begin
                 if (round0_done) 
@@ -201,9 +210,14 @@ always@(posedge clk or negedge rst_n) begin
                     load <= 'd1; //pulse load to key_expansion.v to load new cipher key
                     state_reg <= data_in; //plaintext, round 0
                 end
+                WAIT_KEY: begin
+                    load <= 'd0; //deassert load -- it only needed to be high for one cycle
+                                 //to move key_expansion out of its own IDLE state; holding it
+                                 //high through the whole wait would re-trigger a reload every
+                                 //time key_expansion cycles back through DONE->IDLE
+                end
                 INIT_ROUND: begin
                     round_index <= 'd1; //increment round index to 1 for first round
-                    load <= 'd0; //deassert load after pulse in LOAD state
                     state_reg <= ark_result; //XOR plaintext with round key, round 0
                 end
                 ROUNDS: begin

@@ -1,38 +1,34 @@
 // aes128_top.v
 // Arty A7 board wrapper around aes128_core.v.
 //
-// Chosen interface for first hardware bring-up: hardcoded test vector +
-// button + LEDs (option (b) from the original design decision comment).
-// One known plaintext/key pair is wired in as constants, BTN0 triggers a
-// single encryption, LD4 lights when the FSM reaches DONE, and LD5 lights
-// only if the resulting ciphertext matches the expected constant -- so a
-// lit LD5 is a real pass/fail check on real silicon, not just "it ran."
-//
-// UART (option (a)) is the planned next step once this is confirmed
-// working, so a real key/plaintext can be loaded instead of a hardcoded
-// one -- see the original header comment history for that plan.
+// Real interface: STM32 sends a 32-byte payload (16-byte key + 16-byte
+// plaintext, MSB-first, no framing) over UART. The RX collector below
+// assembles both, auto-triggers aes128_core once complete, and the TX
+// sequencer streams the 16-byte ciphertext back out. LD4 lights once the
+// FSM reaches DONE, LD5 lights once the ciphertext has actually finished
+// going out over UART -- a real end-to-end confirmation, not just "it ran."
 //
 // Board pin mapping goes in a separate .xdc constraints file, not here.
 //
 // Pins (from Arty A7 reference manual / master XDC):
-//   clk       -> TODO: fill in from the clocking section of the manual
+//   clk       -> E3 = 100 MHz onboard oscillator, constrained at its real
+//                10ns period. All internal logic runs directly on this --
+//                key_expansion.v is now pipelined (see bring_up_journal.md,
+//                Phase 8) so the 25MHz clk_wiz_0 workaround is no longer
+//                needed.
 //   rst_n     -> CK_RST = C2 (idles high, low when pressed -- matches
 //                active-low rst_n directly, no inversion needed)
-//   btn_start -> BTN0   = D9 (momentary, idles low, high while held --
-//                see note below on debouncing/pulse-shaping this before
-//                feeding it to aes128_core's start input)
 //   led_done  -> LD4    = H5
 //   led_pass  -> LD5    = J5
 
 module aes128_top (
-    input  wire clk,       // Arty A7 100 MHz onboard oscillator, used
-                            // directly (no MMCM/clocking wizard)
+    input  wire clk,       // Arty A7 100 MHz onboard oscillator (E3),
+                            // drives all internal logic directly
     input  wire rst_n,     // CK_RST, active-low
-    input  wire btn_start,  // BTN0, momentary, active-high while held
-    input  wire uart_rx,    // Pmod JA pin 2, idles high, low during start bit, etc.
+    input  wire uart_rx,    // Pmod JD pin 2, idles high, low during start bit, etc.
 
 
-    output wire uart_tx,   // Pmod JA pin 1, idles high, low during start bit, etc.
+    output wire uart_tx,   // Pmod JD pin 1, idles high, low during start bit, etc.
     output wire led_done,  // LD4 -- lit once the FSM reaches DONE
     output wire led_pass   // LD5 -- lit only if data_out matches expected
 );
@@ -43,27 +39,11 @@ localparam [1:0] COLLECT_DATA = 2'b10; // collect 16 bytes of data from UART RX 
 
 // FSM to take in the incoming data from the UART RX and send it to the AES core. The FSM will also take the output from the AES core and send it to the UART TX.
 
-    // ------------------------------------------------------------------
-    // Hardcoded known-answer test vector (FIPS-197 Appendix B), same one
-    // used in sim/tb_aes128_core.v.
-    // ------------------------------------------------------------------
-    //localparam [127:0] TEST_KEY        = 128'h000102030405060708090a0b0c0d0e0f;
-    //localparam [127:0] TEST_PLAINTEXT  = 128'h00112233445566778899aabbccddeeff;
-    //localparam [127:0] EXPECTED_CIPHER = 128'h69c4e0d86a7b0430d8cdb78070b4c55a;
-
-    // start now fires automatically once the RX collector finishes
-    // assembling both key_in_reg and data_in_reg (see collect_data_d2
-    // below) -- no more waiting on a manual button press for the real
-    // UART flow. btn_start is still OR'd in for bring-up/bench testing
-    // without a UART source hooked up.
-    //
-    // TODO: btn_start itself is still a raw mechanical button -- it'll
-    // bounce (glitch rapidly) for a few milliseconds when pressed, and it
-    // stays high for the entire time it's held down (not a clean
-    // one-cycle pulse). Not fixed yet -- only matters for the manual
-    // button path, not the UART-triggered path.
+    // start fires automatically once the RX collector finishes assembling
+    // both key_in_reg and data_in_reg -- see collect_data_d2 below, timed
+    // to pulse exactly the cycle data_in_reg holds its freshly-loaded value.
     wire start;
-    assign start = collect_data_d2 | btn_start;
+    assign start = collect_data_d2;
     wire busy_tx; // driven by uart_tx_inst below, used by the TX sequencer
                 // to know when each byte has finished sending
 

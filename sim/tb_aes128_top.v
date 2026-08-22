@@ -19,7 +19,6 @@ module tb_aes128_top;
 
     reg clk;
     reg rst_n;
-    reg btn_start;
 
     // ------------------------------------------------------------------
     // "STM32" reference driver -- reuses the already-verified uart_tx to
@@ -52,7 +51,6 @@ module tb_aes128_top;
     aes128_top dut (
         .clk       (clk),
         .rst_n     (rst_n),
-        .btn_start (btn_start),
         .uart_rx   (stm_line),
         .uart_tx   (dut_tx_line),
         .led_done  (led_done),
@@ -134,7 +132,6 @@ module tb_aes128_top;
 
         clk        = 0;
         rst_n      = 0;
-        btn_start  = 0;
         stm_start  = 0;
         stm_data   = 8'h00;
         pass_count = 0;
