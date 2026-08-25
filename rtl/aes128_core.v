@@ -25,11 +25,6 @@ module aes128_core (
     output wire [127:0] data_out,     // ciphertext (encrypt) or plaintext (decrypt)
     output wire         done
 );
-    // data_out just reflects state_reg continuously; it only matters once
-    // done is high (state_reg holds the final ciphertext throughout DONE,
-    // since nothing overwrites it in the DONE case branch below).
-    assign data_out = state_reg;
-    assign done = (state == DONE);
     localparam IDLE = 4'd0;
     localparam LOAD = 4'd1;
     localparam WAIT_KEY = 4'd2;
@@ -38,19 +33,22 @@ module aes128_core (
     localparam FINAL_ROUND = 4'd5;
     localparam DONE = 4'd6;
 
-
-    //wire decalrations
+    // ------------------------------------------------------------------
+    // All signal declarations up front, before anything below references
+    // them. Vivado synthesis auto-creates an implicit 1-bit net the first
+    // time it sees an undeclared identifier used -- so state_reg (128
+    // bits) or state (a case selector) referenced ahead of their real
+    // declarations were at risk of silently truncating to 1 bit in the
+    // real netlist while simulating fine in iverilog (full elaboration
+    // pass). See Vivado warning Synth 8-6901 / bring_up_journal.md.
+    // ------------------------------------------------------------------
     wire round0_done;
     wire key_ready;
 
-
-    //reg declartations
     reg [3:0] state, nstate;
     reg [3:0] round_index; // 0..10, incremented every round (including INIT_ROUND and FINAL_ROUND)
     reg load; // load to pass to key_expansion.v, load new cipher key on this pulse
 
-    //assign statements
-    assign round0_done = (state == INIT_ROUND) ? 1'b1 : 1'b0; //round 0 is done when we are in the INIT_ROUND state
     // ------------------------------------------------------------------
     // State register: holds "the state as of right now." Every stage
     // (SubBytes, ShiftRows, MixColumns, AddRoundKey) reads from this and,
@@ -60,20 +58,30 @@ module aes128_core (
     // ------------------------------------------------------------------
     reg  [127:0] state_reg;
 
-    // TODO: round_key must come from key_expansion.v, indexed by your
-    // round counter. Placeholder wire until key_expansion is wired in.
     wire [127:0] current_round_key;
     wire [127:0] mix_columns_result;
     wire [127:0] shift_rows_result;
     wire [127:0] round_key_xor_in;
+    wire [127:0] ark_result;
+
+    wire [7:0] sub0, sub1, sub2, sub3, sub4, sub5, sub6, sub7;
+    wire [7:0] sub8, sub9, sub10, sub11, sub12, sub13, sub14, sub15;
+    wire [127:0] subbytes_result;
+
+    // data_out just reflects state_reg continuously; it only matters once
+    // done is high (state_reg holds the final ciphertext throughout DONE,
+    // since nothing overwrites it in the DONE case branch below).
+    assign data_out = state_reg;
+    assign done = (state == DONE);
+
+    //assign statements
+    assign round0_done = (state == INIT_ROUND) ? 1'b1 : 1'b0; //round 0 is done when we are in the INIT_ROUND state
 
     // ------------------------------------------------------------------
     // add_round_key: ONE instance, reused across all 11 uses (Option A).
     // Its inputs are wired to state_reg / current_round_key, which the
     // FSM below changes every cycle -- the module itself never changes.
     // ------------------------------------------------------------------
-    wire [127:0] ark_result;
-
     add_round_key ark_inst (
         .state_in  (round_key_xor_in),
         .round_key (current_round_key),
@@ -97,9 +105,6 @@ module aes128_core (
     // SubBytes is a pure substitution -- it doesn't move bytes around --
     // so sub0..sub15 reassemble in the same order they came in.
     // ------------------------------------------------------------------
-    wire [7:0] sub0, sub1, sub2, sub3, sub4, sub5, sub6, sub7;
-    wire [7:0] sub8, sub9, sub10, sub11, sub12, sub13, sub14, sub15;
-
     sbox sbox_inst0  (.in_byte(state_reg[127:120]), .out_byte(sub0));
     sbox sbox_inst1  (.in_byte(state_reg[119:112]), .out_byte(sub1));
     sbox sbox_inst2  (.in_byte(state_reg[111:104]), .out_byte(sub2));
@@ -117,7 +122,6 @@ module aes128_core (
     sbox sbox_inst14 (.in_byte(state_reg[15:8]),    .out_byte(sub14));
     sbox sbox_inst15 (.in_byte(state_reg[7:0]),     .out_byte(sub15));
 
-    wire [127:0] subbytes_result;
     assign subbytes_result = {sub0, sub1, sub2, sub3, sub4, sub5, sub6, sub7,
                                sub8, sub9, sub10, sub11, sub12, sub13, sub14, sub15};
 
@@ -147,7 +151,7 @@ module aes128_core (
         end
         else begin
             state <= nstate;
-        end 
+        end
     end
 
     //State transition logic
@@ -171,9 +175,9 @@ module aes128_core (
                     nstate = WAIT_KEY;
             end
             INIT_ROUND: begin
-                if (round0_done) 
+                if (round0_done)
                     nstate = ROUNDS;
-                else nstate = INIT_ROUND; 
+                else nstate = INIT_ROUND;
             end
             ROUNDS: begin
                 if (round_index == 'd9)
@@ -234,12 +238,9 @@ always@(posedge clk or negedge rst_n) begin
                 default: begin
                     round_index <= 'd0;
                     load <= 'd0;
-                end 
+                end
               endcase
         end
     end
-
-
-
 
 endmodule

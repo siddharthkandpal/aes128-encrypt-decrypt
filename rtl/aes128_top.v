@@ -37,18 +37,56 @@ localparam [1:0] IDLE = 2'b0;
 localparam [1:0] COLLECT_KEY = 2'b01; // collect 16 bytes of data from UART RX before starting AES core
 localparam [1:0] COLLECT_DATA = 2'b10; // collect 16 bytes of data from UART RX before starting AES core
 
+// ------------------------------------------------------------------
+// All signal declarations up front, before any instantiation/assign/
+// always block references them. Vivado synthesis (unlike iverilog,
+// which does a full elaboration pass first) auto-creates an implicit
+// 1-bit wire the first time it sees an undeclared identifier used as a
+// net -- so a multi-bit signal referenced before its real declaration
+// gets silently truncated to 1 bit in the real netlist while simulating
+// completely fine. See Vivado warnings Synth 8-8895 / bring_up_journal.md.
+// ------------------------------------------------------------------
+wire         start;
+wire         busy_tx;
+wire [127:0] data_out;
+wire         done;
+
+reg  [127:0] rx_data_reg; // reg to take in incoming data from UART RX
+wire [7:0]   rx_data;
+reg  [1:0]   state, nstate;
+wire         data_valid;
+reg          collect_data;
+reg          collect_key;
+reg  [3:0]   byte_count; // count the number of bytes received from UART RX
+
+reg          done_d1;
+wire         done_rise;
+reg          busy_tx_d1;
+wire         busy_tx_fall;
+
+reg  [3:0]   tx_byte_count;
+reg          tx_active;
+reg          tx_start_pulse;
+reg  [7:0]   tx_send_byte;
+reg          tx_complete;
+
+wire [3:0]   next_byte_count;
+wire [6:0]   next_byte_offset;
+
+reg          collect_key_d1, collect_data_d1;
+reg          collect_data_d2;
+
+reg  [127:0] key_in_reg;
+reg  [127:0] data_in_reg;
+
 // FSM to take in the incoming data from the UART RX and send it to the AES core. The FSM will also take the output from the AES core and send it to the UART TX.
 
     // start fires automatically once the RX collector finishes assembling
     // both key_in_reg and data_in_reg -- see collect_data_d2 below, timed
     // to pulse exactly the cycle data_in_reg holds its freshly-loaded value.
-    wire start;
     assign start = collect_data_d2;
-    wire busy_tx; // driven by uart_tx_inst below, used by the TX sequencer
-                // to know when each byte has finished sending
-
-    wire [127:0] data_out;
-    wire         done;
+    // busy_tx driven by uart_tx_inst below, used by the TX sequencer
+    // to know when each byte has finished sending
 
     aes128_core core_inst (
         .clk      (clk),
@@ -69,8 +107,8 @@ localparam [1:0] COLLECT_DATA = 2'b10; // collect 16 bytes of data from UART RX 
         .clk        (clk),
         .rst_n      (rst_n),
         .rx_line    (uart_rx),
-        .data_out   (rx_data), // unused for now
-        .data_valid (data_valid)  // unused for now
+        .data_out   (rx_data),
+        .data_valid (data_valid)
     );
 
     uart_tx #(
@@ -86,18 +124,6 @@ localparam [1:0] COLLECT_DATA = 2'b10; // collect 16 bytes of data from UART RX 
     );
 
 
-
-
-
-reg [127:0] rx_data_reg; //reg to take in encrypted data from UART RX and send it to AES core
-wire [7:0] rx_data;
-reg [1:0] state, nstate;
-wire data_valid;
-reg  collect_data;
-reg  collect_key;
-reg [3:0] byte_count; // count the number of bytes received from UART RX
-
-
 // ------------------------------------------------------------------
 // TX-side sequencer: watches `done` from aes128_core and feeds
 // uart_tx_inst one byte at a time (MSB-first, matching the link's byte
@@ -106,36 +132,23 @@ reg [3:0] byte_count; // count the number of bytes received from UART RX
 // deliberately NOT the RX collector's byte_count, since these run at
 // different times but could in principle overlap.
 // ------------------------------------------------------------------
-reg done_d1;
 always @(posedge clk or negedge rst_n) begin
     if (!rst_n) done_d1 <= 1'b0;
     else         done_d1 <= done;
 end
-wire done_rise = done && !done_d1; // done is a level signal -- only act on its rising edge
+assign done_rise = done && !done_d1; // done is a level signal -- only act on its rising edge
 
-reg busy_tx_d1;
 always @(posedge clk or negedge rst_n) begin
     if (!rst_n) busy_tx_d1 <= 1'b0;
     else         busy_tx_d1 <= busy_tx;
 end
-wire busy_tx_fall = !busy_tx && busy_tx_d1; // marks "that byte just finished going out"
-
-reg [3:0] tx_byte_count;
-reg       tx_active;
-reg       tx_start_pulse;
-reg [7:0] tx_send_byte;
-reg       tx_complete; // latches high once all 16 ciphertext bytes have
-                        // gone out; cleared again on the next done_rise
-                        // (next encryption result starting to send).
-                        // Drives led_pass below -- "the full round trip
-                        // for the last request finished," not the stale
-                        // hardcoded-vector check this used to be.
+assign busy_tx_fall = !busy_tx && busy_tx_d1; // marks "that byte just finished going out"
 
 // Byte index -> bit offset into data_out, MSB-first (byte 0 = bits
 // [127:120], byte 15 = bits [7:0]). Precomputed here instead of inline so
 // the always block below just reads "the next byte", not a pile of algebra.
-wire [3:0] next_byte_count = tx_byte_count + 4'd1;
-wire [6:0] next_byte_offset = (4'd15 - next_byte_count) * 8;
+assign next_byte_count = tx_byte_count + 4'd1;
+assign next_byte_offset = (4'd15 - next_byte_count) * 8;
 
 always @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
@@ -175,12 +188,10 @@ end
 // value isn't readable until the cycle after). Delaying by one more cycle
 // before actually capturing means key_in_reg/data_in_reg always grab the
 // fully-assembled 128 bits, not the stale 15-bytes-complete value.
-reg collect_key_d1, collect_data_d1;
-reg collect_data_d2; // one more cycle behind collect_data_d1 -- pulses the
-                      // cycle AFTER data_in_reg actually holds its new
-                      // value (NBA visibility, same one-cycle-late pattern
-                      // as everywhere else in this file), so this is safe
-                      // to use directly as aes128_core's `start` trigger.
+// collect_data_d2 is one more cycle behind collect_data_d1 -- pulses the
+// cycle AFTER data_in_reg actually holds its new value (NBA visibility,
+// same one-cycle-late pattern as everywhere else in this file), so this is
+// safe to use directly as aes128_core's `start` trigger.
 
 always @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
@@ -196,8 +207,6 @@ end
 
 // Real clocked registers holding the fully-collected key/plaintext -- not
 // self-referential assigns, since a wire has no memory of its own.
-reg [127:0] key_in_reg;
-reg [127:0] data_in_reg;
 always @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
         key_in_reg  <= 128'd0;
@@ -214,7 +223,7 @@ always@(posedge clk or negedge rst_n) begin
     end else begin
         state <= nstate;
     end
-end 
+end
 
 always@(*) begin
     nstate      = state;
@@ -231,7 +240,7 @@ always@(*) begin
             if(byte_count == 4'd15 && data_valid) begin
                 nstate = COLLECT_DATA; // Go to COLLECT_DATA state after collecting 16 bytes of key
                 collect_key = 1'b1; // Set collect_key to 1
-            end else begin 
+            end else begin
                 nstate = COLLECT_KEY; // Stay in COLLECT_KEY state until 16 bytes of key are collected
                 collect_key = 1'b0; // Set collect_key to 0
             end
@@ -240,7 +249,7 @@ always@(*) begin
             if(byte_count == 4'd15 && data_valid) begin
                 nstate = IDLE; // Go back to IDLE state after collecting 16 bytes of data
                 collect_data = 1'b1; // Set collect_data to 1
-            end else begin 
+            end else begin
                 nstate = COLLECT_DATA; // Stay in COLLECT_DATA state until 16 bytes of data are collected
                 collect_data = 1'b0; // Set collect_data to 0
             end
