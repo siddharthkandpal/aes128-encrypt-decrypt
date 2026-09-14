@@ -65,18 +65,23 @@ States: `IDLE -> LOAD -> INIT_ROUND -> ROUND (x9) -> FINAL_ROUND -> DONE -> IDLE
 - `FINAL_ROUND`: SubBytes -> ShiftRows -> AddRoundKey(10). No MixColumns.
 - `DONE`: assert `done`, present `ciphertext`, hold until next `start`.
 
-For decryption, decide up front whether you implement:
-1. **Straight inverse cipher** — same state machine shape, but round keys
-   applied in reverse order (10, 9, ..., 0) and InvShiftRows -> InvSubBytes ->
-   AddRoundKey -> InvMixColumns per round (order matters — InvSubBytes and
-   InvShiftRows commute, but AddRoundKey and InvMixColumns don't).
-2. **Equivalent inverse cipher** — reorders round key application so
-   InvMixColumns is applied to the round key too, letting the loop structure
-   match the encryption FSM almost exactly. More elegant, better talking
-   point in an interview, slightly trickier to derive.
+**Decision (made): the equivalent inverse cipher.**
 
-Pick one and write it into this doc once decided — that decision belongs in
-your design log, not left implicit in the code.
+The two options were:
+1. **Straight inverse cipher** — round keys applied in reverse order (10, 9, ..., 0),
+   raw, with `AddRoundKey -> InvMixColumns -> InvShiftRows -> InvSubBytes` per round.
+   Needs only one `InvMixColumns` instance, but puts `AddRoundKey` at the *front* of
+   the decrypt round while encryption has it at the *back* — so the datapath shape
+   differs by direction.
+2. **Equivalent inverse cipher** *(chosen)* — uses the linearity of `InvMixColumns`
+   over XOR to move `AddRoundKey` back to the end of the round, at the cost of
+   applying `InvMixColumns` to round keys 1–9 as well. Round body becomes
+   `InvSubBytes -> InvShiftRows -> InvMixColumns -> AddRoundKey`, structurally
+   identical to the encrypt round, so both directions share one datapath topology
+   with per-stage forward/inverse muxes.
+
+Full derivation, the linearity proof, the reason `inv_mix_columns` is instantiated
+twice, and the FSM round-index mapping are in **`docs/decrypt_design.md`**.
 
 ## 5. Decryption ≠ "run the FSM backwards"
 
