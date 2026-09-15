@@ -1,0 +1,37 @@
+# --- simulation build artifacts ---
+*.vvp
+*.vcd
+*.fst
+*.ghw
+
+# --- Vivado ---
+*.jou
+*.log
+*.str
+.Xil/
+*.cache/
+*.hw/
+*.ip_user_files/
+*.runs/
+*.sim/
+*.gen/
+*.xpr
+*.bit
+*.bin
+*.ltx
+*.rpt
+
+# --- STM32CubeIDE ---
+Debug/
+Release/
+.settings/
+.metadata/
+
+# --- OS ---
+.DS_Store
+Thumbs.db
+
+# --- private working notes (kept locally, not published) ---
+docs/skills_assessment.md
+docs/roadmap.md
+docs/interview_questions.md
