@@ -29,16 +29,15 @@ assign b12 = state_in[31:24];
 assign b13 = state_in[23:16];
 assign b14 = state_in[15:8];
 assign b15 = state_in[7:0];
-  // TODO: implement inverse row permutation (wiring only)
 
-
-
-// Named outputs per row/column, following the same shift pattern we
-// derived by hand: row r shifted left by r positions.
+// Row r shifted RIGHT by r positions (opposite of shift_rows.v):
 // row 0 (r=0): unchanged
-// row 1 (r=1): (b1,b5,b9,b13)  -> (b5,b9,b13,b1)
-// row 2 (r=2): (b2,b6,b10,b14) -> (b10,b14,b2,b6)
-// row 3 (r=3): (b3,b7,b11,b15) -> (b15,b3,b7,b11)
+// row 1 (r=1): (b1,b5,b9,b13)  -> (b13,b1,b5,b9)
+// row 2 (r=2): (b2,b6,b10,b14) -> (b10,b14,b2,b6)  -- self-inverse
+// row 3 (r=3): (b3,b7,b11,b15) -> (b7,b11,b15,b3)
+//
+// Row 2 is identical to the forward module: shifting a 4-element cycle by
+// 2 lands on the same permutation in either direction.
 
 wire [7:0] o_r0_c0, o_r0_c1, o_r0_c2, o_r0_c3;
 wire [7:0] o_r1_c0, o_r1_c1, o_r1_c2, o_r1_c3;

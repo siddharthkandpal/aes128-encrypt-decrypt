@@ -2,17 +2,12 @@
 // Forward S-box: single-byte substitution used by SubBytes and by
 // key_expansion.v (SubWord step of the key schedule).
 //
-// Design decision (make it and delete this comment):
-//   (a) 256x8 LUT/ROM built from the standard AES S-box table, or
-//   (b) composite-field GF(2^8) computation (inverse in GF(2^8) via
-//       isomorphism to GF((2^4)^2), followed by the affine transform).
-// (b) is more work but is the more interesting piece of RTL for this
-// project's goals -- see docs/architecture.md section 3.
-//
-// Currently implemented as (a): plain 256-entry ROM, values transcribed
-// from FIPS-197 Figure 7 / Table 4.3, verified against the GF(2^8) inverse
-// + affine-transform derivation. Revisit with (b) once the round FSM and
-// full encrypt/decrypt path are working end to end.
+// Implemented as a 256-entry ROM, values from FIPS-197 Figure 7. The
+// alternative is computing it live via composite-field arithmetic
+// (multiplicative inverse in GF(2^8) through an isomorphism to
+// GF((2^4)^2), then the affine transform) -- smaller area, longer
+// combinational path. The ROM is the right trade here since BRAM/LUT is
+// plentiful on this part and the S-box already sits on the critical path.
 //
 // Reference: FIPS-197, Figure 7 / Section 5.1.1.
 

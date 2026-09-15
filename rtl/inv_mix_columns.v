@@ -109,63 +109,40 @@ assign col1_s0 = b4;  assign col1_s1 = b5;  assign col1_s2 = b6;  assign col1_s3
 assign col2_s0 = b8;  assign col2_s1 = b9;  assign col2_s2 = b10; assign col2_s3 = b11;
 assign col3_s0 = b12; assign col3_s1 = b13; assign col3_s2 = b14; assign col3_s3 = b15;
 
-// TODO: for each column, compute the 4 output bytes using the matrix
-// (2x + 3x + 1x + 1x per row, per the worked D4/BF example), then
-// reassemble state_out in the same byte order convention as above.
-
-//col0 elements get multiplied bu the row elements 2,3,1,1
-
 wire [7:0] o_col0_s0, o_col0_s1, o_col0_s2, o_col0_s3;
 wire [7:0] o_col1_s0, o_col1_s1, o_col1_s2, o_col1_s3;
 wire [7:0] o_col2_s0, o_col2_s1, o_col2_s2, o_col2_s3;
 wire [7:0] o_col3_s0, o_col3_s1, o_col3_s2, o_col3_s3;
 
+// Each column is multiplied by the fixed inverse matrix, one output byte
+// per matrix row. Each row is the previous row rotated right by one
+// (circulant), which is what lets the whole thing be expressed as a single
+// polynomial multiply mod x^4+1 rather than 16 independent constants.
+//
+//   | 0e 0b 0d 09 |
+//   | 09 0e 0b 0d |
+//   | 0d 09 0e 0b |
+//   | 0b 0d 09 0e |
 
-//Nice, now I can create the inverse mix columns matrix multiplication using the above functions. The inverse mix columns matrix is as follows:
-// | 0e 0b 0d 09 |
-// | 09 0e 0b 0d |
-// | 0d 09 0e 0b |
-// | 0b 0d 09 0e |
-
-// [b0 b1 b2 b3] * [0e 0b 0d 09] = [b0*0e + b1*0b + b2*0d + b3*09]
-// b0 = o_col0_s0 = mul14(col0_s0) ^ mul11(col0_s1) ^ mul13(col0_s2) ^ mul9(col0_s3);
 assign o_col0_s0 = mul14(col0_s0) ^ mul11(col0_s1) ^ mul13(col0_s2) ^ mul9(col0_s3);
-//b1 = o_col0_s1 = mul9(col0_s0) ^ mul14(col0_s1) ^ mul11(col0_s2) ^ mul13(col0_s3);
-assign o_col0_s1 = mul9(col0_s0) ^ mul14(col0_s1) ^ mul11(col0_s2) ^ mul13(col0_s3);
-//b2 = o_col0_s2 = mul13(col0_s0) ^ mul9(col0_s1) ^ mul14(col0_s2) ^ mul11(col0_s3);
-assign o_col0_s2 = mul13(col0_s0) ^ mul9(col0_s1) ^ mul14(col0_s2) ^ mul11(col0_s3);
-//b3 = o_col0_s3 = mul11(col0_s0) ^ mul13(col0_s1) ^ mul9(col0_s2) ^ mul14(col0_s3);
-assign o_col0_s3 = mul11(col0_s0) ^ mul13(col0_s1) ^ mul9(col0_s2) ^ mul14(col0_s3);
+assign o_col0_s1 = mul9(col0_s0)  ^ mul14(col0_s1) ^ mul11(col0_s2) ^ mul13(col0_s3);
+assign o_col0_s2 = mul13(col0_s0) ^ mul9(col0_s1)  ^ mul14(col0_s2) ^ mul11(col0_s3);
+assign o_col0_s3 = mul11(col0_s0) ^ mul13(col0_s1) ^ mul9(col0_s2)  ^ mul14(col0_s3);
 
-// [b4 b5 b6 b7] * [0e 0b 0d 09] = [b4*0e + b5*0b + b6*0d + b7*09]
-// b4 = o_col1_s0 = mul14(col1_s0) ^ mul11(col1_s1) ^ mul13(col1_s2) ^ mul9(col1_s3);
 assign o_col1_s0 = mul14(col1_s0) ^ mul11(col1_s1) ^ mul13(col1_s2) ^ mul9(col1_s3);
-// b5 = o_col1_s1 = mul9(col1_s0) ^ mul14(col1_s1) ^ mul11(col1_s2) ^ mul13(col1_s3);
-assign o_col1_s1 = mul9(col1_s0) ^ mul14(col1_s1) ^ mul11(col1_s2) ^ mul13(col1_s3);
-// b6 = o_col1_s2 = mul13(col1_s0) ^ mul9(col1_s1) ^ mul14(col1_s2) ^ mul11(col1_s3);
-assign o_col1_s2 = mul13(col1_s0) ^ mul9(col1_s1) ^ mul14(col1_s2) ^ mul11(col1_s3);
-// b7 = o_col1_s3 = mul11(col1_s0) ^ mul13(col1_s1) ^ mul9(col1_s2) ^ mul14(col1_s3);
-assign o_col1_s3 = mul11(col1_s0) ^ mul13(col1_s1) ^ mul9(col1_s2) ^ mul14(col1_s3);   
+assign o_col1_s1 = mul9(col1_s0)  ^ mul14(col1_s1) ^ mul11(col1_s2) ^ mul13(col1_s3);
+assign o_col1_s2 = mul13(col1_s0) ^ mul9(col1_s1)  ^ mul14(col1_s2) ^ mul11(col1_s3);
+assign o_col1_s3 = mul11(col1_s0) ^ mul13(col1_s1) ^ mul9(col1_s2)  ^ mul14(col1_s3);
 
-// [b8 b9 b10 b11] * [0e 0b 0d 09] = [b8*0e + b9*0b + b10*0d + b11*09]
-// b8 = o_col2_s0 = mul14(col2_s0) ^ mul11(col2_s1) ^ mul13(col2_s2) ^ mul9(col2_s3);
 assign o_col2_s0 = mul14(col2_s0) ^ mul11(col2_s1) ^ mul13(col2_s2) ^ mul9(col2_s3);
-// b9 = o_col2_s1 = mul9(col2_s0) ^ mul14(col2_s1) ^ mul11(col2_s2) ^ mul13(col2_s3);
-assign o_col2_s1 = mul9(col2_s0) ^ mul14(col2_s1) ^ mul11(col2_s2) ^ mul13(col2_s3);
-// b10 = o_col2_s2 = mul13(col2_s0) ^ mul9(col2_s1) ^ mul14(col2_s2) ^ mul11(col2_s3);
-assign o_col2_s2 = mul13(col2_s0) ^ mul9(col2_s1) ^ mul14(col2_s2) ^ mul11(col2_s3);
-// b11 = o_col2_s3 = mul11(col2_s0) ^ mul13(col2_s1) ^ mul9(col2_s2) ^ mul14(col2_s3);
-assign o_col2_s3 = mul11(col2_s0) ^ mul13(col2_s1) ^ mul9(col2_s2) ^ mul14(col2_s3);
+assign o_col2_s1 = mul9(col2_s0)  ^ mul14(col2_s1) ^ mul11(col2_s2) ^ mul13(col2_s3);
+assign o_col2_s2 = mul13(col2_s0) ^ mul9(col2_s1)  ^ mul14(col2_s2) ^ mul11(col2_s3);
+assign o_col2_s3 = mul11(col2_s0) ^ mul13(col2_s1) ^ mul9(col2_s2)  ^ mul14(col2_s3);
 
-// [b12 b13 b14 b15] * [0e 0b 0d 09] = [b12*0e + b13*0b + b14*0d + b15*09]
-// b12 = o_col3_s0 = mul14(col3_s0) ^ mul11(col3_s1) ^ mul13(col3_s2) ^ mul9(col3_s3);
 assign o_col3_s0 = mul14(col3_s0) ^ mul11(col3_s1) ^ mul13(col3_s2) ^ mul9(col3_s3);
-// b13 = o_col3_s1 = mul9(col3_s0) ^ mul14(col3_s1) ^ mul11(col3_s2) ^ mul13(col3_s3);
-assign o_col3_s1 = mul9(col3_s0) ^ mul14(col3_s1) ^ mul11(col3_s2) ^ mul13(col3_s3);
-// b14 = o_col3_s2 = mul13(col3_s0) ^ mul9(col3_s1) ^ mul14(col3_s2) ^ mul11(col3_s3);
-assign o_col3_s2 = mul13(col3_s0) ^ mul9(col3_s1) ^ mul14(col3_s2) ^ mul11(col3_s3);
-// b15 = o_col3_s3 = mul11(col3_s0) ^ mul13(col3_s1) ^ mul9(col3_s2) ^ mul14(col3_s3);
-assign o_col3_s3 = mul11(col3_s0) ^ mul13(col3_s1) ^ mul9(col3_s2) ^ mul14(col3_s3);    
+assign o_col3_s1 = mul9(col3_s0)  ^ mul14(col3_s1) ^ mul11(col3_s2) ^ mul13(col3_s3);
+assign o_col3_s2 = mul13(col3_s0) ^ mul9(col3_s1)  ^ mul14(col3_s2) ^ mul11(col3_s3);
+assign o_col3_s3 = mul11(col3_s0) ^ mul13(col3_s1) ^ mul9(col3_s2)  ^ mul14(col3_s3);
 
 assign state_out = {o_col0_s0, o_col0_s1, o_col0_s2, o_col0_s3,
                      o_col1_s0, o_col1_s1, o_col1_s2, o_col1_s3,

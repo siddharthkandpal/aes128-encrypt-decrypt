@@ -1,11 +1,11 @@
 // inv_sbox.v
 // Inverse S-box: single-byte substitution used by InvSubBytes during
-// decryption. This is the inverse mapping of sbox.v, NOT the same table
-// run "backwards" — build a genuine inverse table/circuit.
+// decryption. A genuinely different table from sbox.v, not the same one
+// read backwards -- it satisfies inv_sbox(sbox(x)) == x for all 256 x,
+// which is also how it's verified.
 //
-// If you built sbox.v with the composite-field approach, inv_sbox.v shares
-// the GF(2^8) inversion step with sbox.v (inversion is its own inverse) but
-// applies the inverse affine transform first, then inversion.
+// 256-entry ROM, values from FIPS-197 Figure 14, matching sbox.v's
+// structure.
 //
 // Reference: FIPS-197, Section 5.3.2.
 

@@ -54,20 +54,16 @@ module aes128_core (
     // real netlist while simulating fine in iverilog (full elaboration
     // pass). See Vivado warning Synth 8-6901 / bring_up_journal.md.
     // ------------------------------------------------------------------
-    wire round0_done;
     wire key_ready;
 
     reg [3:0] state, nstate;
     reg [3:0] round_index; // 0..10, incremented every round (including INIT_ROUND and FINAL_ROUND)
     reg load; // load to pass to key_expansion.v, load new cipher key on this pulse
 
-    // ------------------------------------------------------------------
-    // State register: holds "the state as of right now." Every stage
-    // (SubBytes, ShiftRows, MixColumns, AddRoundKey) reads from this and,
-    // when it's its turn, writes back into it on the next clock edge.
-    // This register is what makes reusing one add_round_key instance
-    // across 11 cycles possible -- see the Option A discussion.
-    // ------------------------------------------------------------------
+    // Holds the state as of right now. Every stage reads from it, and the
+    // round result is written back into it each clock edge -- that
+    // feedback loop is what lets one set of transform instances be reused
+    // across all 11 rounds instead of unrolling them.
     reg  [127:0] state_reg;
 
     wire [127:0] current_round_key;
@@ -98,13 +94,9 @@ module aes128_core (
     assign data_out = state_reg;
     assign done = (state == DONE);
 
-    //assign statements
-    assign round0_done = (state == INIT_ROUND) ? 1'b1 : 1'b0; //round 0 is done when we are in the INIT_ROUND state
-
     // ------------------------------------------------------------------
-    // add_round_key: ONE instance, reused across all 11 uses (Option A).
-    // Its inputs are wired to state_reg / current_round_key, which the
-    // FSM below changes every cycle -- the module itself never changes.
+    // add_round_key: ONE instance, reused across all 11 rounds. Its inputs
+    // are muxed every cycle by the FSM; the module itself never changes.
     // ------------------------------------------------------------------
     add_round_key ark_inst (
         .state_in  (round_key_xor_in),
@@ -255,9 +247,7 @@ module aes128_core (
                     nstate = WAIT_KEY;
             end
             INIT_ROUND: begin
-                if (round0_done)
-                    nstate = ROUNDS;
-                else nstate = INIT_ROUND;
+                nstate = ROUNDS; // always one cycle -- the initial AddRoundKey
             end
             ROUNDS: begin
                 if (decrypt ? (round_index == 'd1) : (round_index == 'd9))
