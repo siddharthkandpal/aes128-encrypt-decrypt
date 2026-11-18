@@ -26,6 +26,7 @@ module aes128_top (
                             // drives all internal logic directly
     input  wire rst_n,     // CK_RST, active-low
     input  wire uart_rx,    // Pmod JD pin 2, idles high, low during start bit, etc.
+    input  wire mode,
 
 
     output wire uart_tx,   // Pmod JD pin 1, idles high, low during start bit, etc.
@@ -92,7 +93,7 @@ reg  [127:0] data_in_reg;
         .clk      (clk),
         .rst_n    (rst_n),
         .start    (start),
-        .decrypt  (1'b0),   // encrypt only -- decrypt was descoped
+        .decrypt  (mode),   // encrypt only -- decrypt was descoped // added mode to chose the pinmode. // assign to some SW.
         .key_in   (key_in_reg), // take in the key from UART RX, captured one cycle after collection completes
         .data_in  (data_in_reg),
         .data_out (data_out),

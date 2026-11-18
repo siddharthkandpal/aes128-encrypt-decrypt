@@ -65,6 +65,7 @@ module aes128_core (
     // feedback loop is what lets one set of transform instances be reused
     // across all 11 rounds instead of unrolling them.
     reg  [127:0] state_reg;
+    reg  decrypt_r;
 
     wire [127:0] current_round_key;
     wire [127:0] mix_columns_result;
