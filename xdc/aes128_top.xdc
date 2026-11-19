@@ -22,3 +22,6 @@ set_property -dict { PACKAGE_PIN J5    IOSTANDARD LVCMOS33 } [get_ports { led_pa
 ## UART TX pin (Pmod JA pin 1, idles high, low during start bit, etc.)
 set_property -dict { PACKAGE_PIN D4    IOSTANDARD LVCMOS33 } [get_ports { uart_tx }]; #IO_L11N_T1_SRCC_35 Sch=jd[1]
 set_property -dict { PACKAGE_PIN D3    IOSTANDARD LVCMOS33 } [get_ports { uart_rx }]; #IO_L12N_T1_MRCC_35 Sch=jd[2]    
+
+## Encrypt/Decrypt mode for aes128 top to be decided by Sw0.
+set_property -dict { PACKAGE_PIN A8    IOSTANDARD LVCMOS33 } [get_ports { mode }]; #IO_L12N_T1_MRCC_16 Sch=sw[0]
