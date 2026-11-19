@@ -19,6 +19,7 @@ module tb_aes128_top;
 
     reg clk;
     reg rst_n;
+    reg mode; // added mode for carrying encrypt/decrypt info for the aescore.
 
     // ------------------------------------------------------------------
     // "STM32" reference driver -- reuses the already-verified uart_tx to
@@ -53,6 +54,7 @@ module tb_aes128_top;
         .rst_n     (rst_n),
         .uart_rx   (stm_line),
         .uart_tx   (dut_tx_line),
+        .mode      (mode),
         .led_done  (led_done),
         .led_pass  (led_pass)
     );
@@ -132,6 +134,7 @@ module tb_aes128_top;
 
         clk        = 0;
         rst_n      = 0;
+        mode       = 'd0;
         stm_start  = 0;
         stm_data   = 8'h00;
         pass_count = 0;
