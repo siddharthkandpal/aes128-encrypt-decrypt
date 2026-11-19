@@ -272,6 +272,7 @@ always@(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             round_index <= 'd0;
             load <= 'd0;
+            state_reg <= 'd0;
         end
         else begin
             case(state)
