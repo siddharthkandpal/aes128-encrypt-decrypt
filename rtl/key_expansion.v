@@ -76,6 +76,7 @@ module key_expansion (
                     round_counter <= 4'd0;
                     if(load && round_counter == 4'd0) begin
                         round_keys[0] <= cipher_key;
+                        key_ready <= 'd0;
                     end
                 end
                 LOAD: begin
