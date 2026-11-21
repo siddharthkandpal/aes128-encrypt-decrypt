@@ -90,8 +90,9 @@ module tb_aes128_top;
     reg [127:0] expected   [0:4];
 
     integer v, b;
-    reg [127:0] received_cipher;
+    reg [127:0] result;
     integer pass_count;
+    integer total_count;
 
     // Sends one byte out over the "STM32" reference driver and waits for
     // it to fully clear the line before returning -- same pattern as
@@ -103,6 +104,54 @@ module tb_aes128_top;
             stm_start = 1'b1;
             @(negedge clk) stm_start = 1'b0;
             wait (stm_busy == 1'b0);
+        end
+    endtask
+
+    // One full round trip over the real UART link: set the direction pin,
+    // stream 32 bytes in (key then payload, MSB-first, unframed), then
+    // collect the 16 bytes the TX sequencer streams back.
+    //
+    // `mode` is set before the first byte goes out, so it's stable for the
+    // ~278,000 clocks the transfer takes -- which matters, since
+    // aes128_core reads `decrypt` live rather than latching it.
+    task run_transaction (input         direction,
+                          input [127:0] k,
+                          input [127:0] payload,
+                          output [127:0] out_block);
+        begin
+            mode = direction;
+            @(negedge clk);
+
+            for (b = 15; b >= 0; b = b - 1)
+                send_byte(k[8*b +: 8]);
+            for (b = 15; b >= 0; b = b - 1)
+                send_byte(payload[8*b +: 8]);
+
+            // Rebuild the 128-bit result by shifting each arriving byte in
+            // at the bottom -- matches the TX sequencer's MSB-first order.
+            out_block = 128'd0;
+            for (b = 0; b < 16; b = b + 1) begin
+                wait (host_valid == 1'b1);
+                out_block = {out_block[119:0], host_data};
+                // host_valid stays high for a full clock PERIOD, so without
+                // waiting for it to fall the next iteration would re-capture
+                // the same byte.
+                wait (host_valid == 1'b0);
+            end
+
+            #200; // let everything settle before the next transaction
+        end
+    endtask
+
+    task check (input [127:0] got, input [127:0] want, input [120:0] label);
+        begin
+            total_count = total_count + 1;
+            if (got === want) begin
+                pass_count = pass_count + 1;
+                $display("  PASS  %0s  %h", label, got);
+            end else begin
+                $display("  FAIL  %0s  got %h  expected %h", label, got, want);
+            end
         end
     endtask
 
@@ -132,58 +181,44 @@ module tb_aes128_top;
         plaintexts[4] = 128'hf69f2445df4f9b17ad2b417be66c3710;
         expected[4]   = 128'h7b0c785e27e8ad3f8223207104725dd4;
 
-        clk        = 0;
-        rst_n      = 0;
-        mode       = 'd0;
-        stm_start  = 0;
-        stm_data   = 8'h00;
-        pass_count = 0;
+        clk         = 0;
+        rst_n       = 0;
+        mode        = 1'b0;
+        stm_start   = 0;
+        stm_data    = 8'h00;
+        pass_count  = 0;
+        total_count = 0;
 
         #20 rst_n = 1;
         @(negedge clk);
 
+        // ---------------- ENCRYPT ----------------
+        // mode = 0. Send key + plaintext, expect the published ciphertext.
+        $display("========== ENCRYPT (mode = 0) ==========");
         for (v = 0; v < 5; v = v + 1) begin
-            // Send the key (bytes 0-15), then the plaintext (bytes
-            // 16-31), MSB-first, no framing marker between them --
-            // matches the fixed-order protocol.
-            for (b = 15; b >= 0; b = b - 1)
-                send_byte(keys[v][8*b +: 8]);
-            for (b = 15; b >= 0; b = b - 1)
-                send_byte(plaintexts[v][8*b +: 8]);
-
-            // Collect the 16 ciphertext bytes coming back, MSB-first
-            // (matches the TX sequencer's send order) -- rebuild the
-            // 128-bit result by shifting each new byte in at the bottom.
-            received_cipher = 128'd0;
-            for (b = 0; b < 16; b = b + 1) begin
-                wait (host_valid == 1'b1);
-                received_cipher = {received_cipher[119:0], host_data};
-                // host_valid stays high for a full clock PERIOD (set on
-                // one posedge, cleared on the next) -- @(negedge clk)
-                // lands mid-pulse, so without this the next loop
-                // iteration's wait() would see it still high and
-                // re-capture the same byte a second time.
-                wait (host_valid == 1'b0);
-            end
-
             $display("--- Vector %0d ---", v);
-            $display("Key       : %h", keys[v]);
-            $display("Plaintext : %h", plaintexts[v]);
-            $display("Expected  : %h", expected[v]);
-            $display("Received  : %h", received_cipher);
+            $display("  key        : %h", keys[v]);
+            $display("  plaintext  : %h", plaintexts[v]);
+            run_transaction(1'b0, keys[v], plaintexts[v], result);
+            check(result, expected[v], "encrypt");
+        end
 
-            if (received_cipher === expected[v]) begin
-                $display("PASS");
-                pass_count = pass_count + 1;
-            end else begin
-                $display("FAIL");
-            end
-
-            #200; // let everything settle before the next vector
+        // ---------------- DECRYPT ----------------
+        // mode = 1. Send key + CIPHERTEXT, expect the original plaintext.
+        // Same vectors, payload and expectation swapped -- this is the only
+        // bench that exercises decrypt through the real UART path (RX
+        // collector, core, TX sequencer), rather than at the core's ports.
+        $display("========== DECRYPT (mode = 1) ==========");
+        for (v = 0; v < 5; v = v + 1) begin
+            $display("--- Vector %0d ---", v);
+            $display("  key        : %h", keys[v]);
+            $display("  ciphertext : %h", expected[v]);
+            run_transaction(1'b1, keys[v], expected[v], result);
+            check(result, plaintexts[v], "decrypt");
         end
 
         $display("===================================");
-        $display("%0d / 5 vectors passed", pass_count);
+        $display("%0d / %0d checks passed", pass_count, total_count);
         $finish;
     end
 
