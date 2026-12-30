@@ -1,3 +1,16 @@
+// key_expansion.v
+// Expands the 128 bit cipher key into 11 round keys, one per clock.
+//
+// This used to compute all 44 words combinationally, which made it the critical
+// path - about 40 logic levels, WNS -15.645 ns against a 10 ns clock, 805 failing
+// endpoints. Restructured to reuse a single g/rcon_rom pair indexed by
+// round_counter, with curr_w0..w3 fed back each cycle. Costs ~11 extra cycles per
+// key load and closes timing at the full 100 MHz.
+//
+// Because of that, round_key is not valid right after load. key_ready goes high
+// when the expansion finishes, and aes128_core waits on it in WAIT_KEY before
+// starting INIT_ROUND.
+
 module key_expansion (
     input  wire        clk,
     input  wire        rst_n,

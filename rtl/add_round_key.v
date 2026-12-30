@@ -1,7 +1,6 @@
 // add_round_key.v
 // AddRoundKey: bytewise XOR of the state with a 128-bit round key.
-// Its own inverse (XOR is self-inverse) — used identically in both the
-// encryption and decryption datapaths.
+// XOR is self-inverse, so the same module is used for encrypt and decrypt.
 //
 // Reference: FIPS-197, Section 5.1.4.
 

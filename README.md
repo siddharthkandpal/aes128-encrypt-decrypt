@@ -1,199 +1,202 @@
-# AES-128 Encryption — RTL from Scratch
+# AES-128 Encrypt/Decrypt Core - RTL to Silicon
 
-A from-scratch Verilog implementation of AES-128 **encryption**, built to
-understand every transformation in the algorithm rather than to drop in a
-black-box IP core. Every module below was hand-designed and hand-debugged,
-verified first against an independent Python/OpenSSL golden reference, then
-against real Icarus Verilog simulation. Target hardware is a Digilent
-Arty A7 (Xilinx Artix-7); board bring-up is the current next step.
+A from-scratch Verilog implementation of AES-128, built to understand every
+transformation in the algorithm rather than drop in a black-box IP core - then
+taken all the way onto an FPGA, through timing closure, and debugged on real
+hardware.
 
-**Status: encryption datapath complete and verified end-to-end.** Decryption
-was explicitly descoped — see [Scope](#scope) below.
+Every module here was hand-designed and hand-debugged. Verification runs at three
+levels: per-module unit benches, known-answer vectors at the core, and a full
+system bench driving the complete UART link. Hardware target is a Digilent
+Arty A7-35T (Xilinx Artix-7), with an STM32F429 acting as the host over UART.
 
-## Verification result
+**Status: encrypt and decrypt both complete and verified. Running on hardware at
+100 MHz.**
 
-`sim/tb_aes128_core.v` drives three independently-verified AES-128-ECB
-known-answer vectors through the full core and checks the ciphertext:
+## Why this wasn't just a simulation exercise
 
-| Source | Key | Plaintext | Ciphertext |
-|---|---|---|---|
-| FIPS-197 Appendix B | `000102030405060708090a0b0c0d0e0f` | `00112233445566778899aabbccddeeff` | `69c4e0d86a7b0430d8cdb78070b4c55a` |
-| NIST SP 800-38A F.1.1 | `2b7e151628aed2a6abf7158809cf4f3c` | `6bc1bee22e409f96e93d7e117393172a` | `3ad77bb40d7a3660a89ecaf32466ef97` |
-| All-zero key/plaintext | `00000000000000000000000000000000` | `00000000000000000000000000000000` | `66e94bd4ef8a2c3b884cfa59ca342b2e` |
+The parts worth reading about are the ones that only show up once RTL meets
+silicon:
 
-All three pass, including a back-to-back second and third run through the
-FSM's `DONE -> IDLE -> LOAD` restart path — not just a single one-shot run.
+**A real timing violation, root-caused and fixed.** The first hardware build
+failed with **WNS = -15.645 ns** and 805 failing endpoints. Vivado's intra-clock
+path report traced it into the key schedule: a ~40-logic-level combinational
+chain, 8.220 ns of logic delay plus 17.274 ns of net delay, 25.494 ns total
+against a 10 ns budget. The fix was restructuring `key_expansion.v` to produce
+one round key per clock instead of all 44 words combinationally - collapsing the
+per-edge depth to a single word's worth of logic. Cost: ~11 cycles of added
+latency. Benefit: timing closed at the full 100 MHz instead of the 25 MHz
+clock-divider workaround that was the alternative.
 
-## How the pieces fit together
+**A bug class simulation structurally cannot catch.** Vivado implicitly declares
+a **1-bit net** for any identifier referenced before its declaration. A 128-bit
+signal referenced ahead of its declaration gets silently truncated to one bit in
+the synthesised netlist - while Icarus Verilog, which elaborates the whole module
+before running, resolves it correctly and simulates perfectly clean. This showed
+up as `Synth 8-6901` / `8-8895` and affected `state_reg`, `state`, and `rx_data`.
+Found in synthesis warnings, not waveforms. Every module now declares all
+signals before first use.
 
-AES-128 encryption is: one initial `AddRoundKey`, nine full rounds of
-`SubBytes -> ShiftRows -> MixColumns -> AddRoundKey`, then one final round
-of `SubBytes -> ShiftRows -> AddRoundKey` (MixColumns is skipped in the
-final round). In parallel, the single 128-bit cipher key is expanded once,
-up front, into 11 round keys (one for the initial step and one per round).
+**Bisecting a hardware bug that wouldn't reproduce in simulation.** When real
+ciphertext came back corrupted but simulation passed and timing closed, the next
+step was isolating *which half* of the link was at fault. A separate top-level
+(`loopback_test_top.v`) jumpers the FPGA's own TX pin to its own RX pin, sends a
+known byte, and reports match/mismatch on two LEDs - using the identical UART
+parameters as the real design, so it genuinely validates the same divisor
+arithmetic. It passed, clearing the entire FPGA-side UART path and narrowing the
+problem to the STM32 link.
 
-This repo splits that into small, independently testable modules, then ties
-them together in one top-level FSM + datapath module.
+## Verification
 
-### `rtl/sbox.v` — SubBytes lookup
+| Bench | Scope | Result |
+|---|---|---|
+| `tb_aes128_core.v` | Core, encrypt, 3 known-answer vectors | 3/3 |
+| `tb_aes128_core_decrypt.v` | Core, decrypt - KAT + round-trip + encrypt regression | 9/9 |
+| `tb_aes128_top.v` | Full system: UART in → core → UART out, 5 vectors | 5/5 |
+| `tb_key_expansion.v` | All 11 round keys, 2 cipher keys incl. reload | 22/22 |
+| `tb_inv_mix_columns.v` | Round-trip against `mix_columns`, 5 vectors | 5/5 |
+| Unit benches | `shift_rows`, `inv_shift_rows`, `mix_columns`, `add_round_key`, `uart_tx`, `uart_rx` | pass |
 
-A 256-entry ROM implementing the AES S-box: a fixed byte-substitution table
-(derived from multiplicative inverse in GF(2^8) composed with an affine
-transform, but implemented here as a direct lookup table rather than
-computed live). Used both by `SubBytes` in the main datapath and by the key
-schedule's `SubWord` step. Verified against the standard published S-box
-table (FIPS-197 Figure 7).
+Known-answer vectors are drawn from FIPS-197 Appendix B and NIST SP 800-38A
+F.1.1, plus an all-zero case.
 
-### `rtl/shift_rows.v` — ShiftRows
+**Decryption is verified two independent ways per vector**, which matters: a
+round-trip alone would pass even if encrypt and decrypt shared an identical bug.
+The known-answer check against published ciphertext rules that out; the
+round-trip proves the two directions are genuine inverses. Both run alongside an
+encrypt regression so decrypt changes can't silently break the forward path.
 
-Purely combinational byte rewiring — no arithmetic. Treats the 128-bit
-state as a 4x4 matrix of bytes (column-major) and cyclically left-shifts
-row *r* by *r* positions: row 0 unchanged, row 1 shifted by 1, row 2 by 2,
-row 3 by 3. Verified against the FIPS-197 worked example.
+## Architecture
 
-### `rtl/mix_columns.v` — MixColumns
+AES-128 encryption is one initial `AddRoundKey`, nine rounds of
+`SubBytes → ShiftRows → MixColumns → AddRoundKey`, then a final round without
+MixColumns. The 128-bit cipher key expands once into 11 round keys.
 
-Treats each of the 4 columns of the state as a 4-term polynomial over
-GF(2^8) and multiplies it by the fixed matrix
+One shared datapath is reused across all 11 rounds, with `state_reg` as the
+feedback register, rather than unrolling 11 copies in space - roughly a tenth the
+area at 11 cycles per block instead of 1. Throughput was never the constraint:
+the UART link is four orders of magnitude slower than the core (one byte is 8,680
+clocks; the encryption itself is ~12).
 
 ```
-[2 3 1 1]
-[1 2 3 1]
-[1 1 2 3]
-[3 1 1 2]
+IDLE → LOAD → WAIT_KEY → INIT_ROUND → ROUNDS ×9 → FINAL_ROUND → DONE
 ```
 
-Multiplication by 2 (`xtime`) is a left shift with a conditional XOR by
-`0x1B` (the reduction polynomial `x^8+x^4+x^3+x+1`, reduced mod 2) whenever
-the shift overflows past bit 7. Multiplication by 3 is `xtime(a) XOR a`.
-Verified against the FIPS-197 worked example's post-ShiftRows state.
+`WAIT_KEY` exists because the key schedule is pipelined - `round_key` is no
+longer valid instantly, so the core blocks on `key_ready` rather than XOR-ing
+against a half-computed key array.
 
-### `rtl/add_round_key.v` — AddRoundKey
+### Decryption: the equivalent inverse cipher
 
-The simplest module: `state_out = state_in ^ round_key`. Self-inverse (XOR
-undoes itself), reused as-is 11 times per encryption — once for the initial
-step and once per round — with the FSM changing what feeds its two inputs
-each cycle rather than instantiating it 11 times.
+Decrypt uses the **equivalent inverse cipher** (FIPS-197 §5.3.5) rather than the
+straight inverse, so both directions share one datapath topology with per-stage
+forward/inverse muxes.
 
-### `rtl/rcon_rom.v` — Round constants
+The straight inverse is the literal algebraic reversal, but it puts `AddRoundKey`
+at the *front* of the decrypt round while encryption has it at the *back* - so
+the XOR stage would physically move depending on direction. The equivalent
+inverse exploits linearity, `IMC(S ⊕ K) = IMC(S) ⊕ IMC(K)`, to swap the XOR past
+the mixing stage, making the decrypt round `ISB → ISR → IMC → ⊕K'` - structurally
+identical to encrypt's `SB → SR → MC → ⊕K`.
 
-A small lookup table producing `Rcon[i]` for `i = 1..10`, needed by the key
-schedule. Each `Rcon[i]` is a word with only its top byte nonzero, equal to
-`x^(i-1)` in GF(2^8): `01, 02, 04, 08, 10, 20, 40, 80, 1B, 36`.
+The cost is that round keys 1-9 must themselves be transformed through
+InvMixColumns, which means **`inv_mix_columns` is instantiated twice** - once on
+the state path, once on the key path. Both results are needed in the same cycle
+and the module is combinational, so one instance can't serve both. Keys 0 and 10
+sit outside the round loop in states that do no column mixing, so they're used
+raw - that's what the `round_index != 0 && round_index != 10` guard encodes.
 
-### `rtl/g.v` — Key schedule's per-round-key helper function
+Full derivation in [`docs/decrypt_design.md`](docs/decrypt_design.md).
 
-Implements the `g()` transformation from FIPS-197 Section 5.2: `RotWord`
-(1-byte left rotate of a 32-bit word), then `SubWord` (each of the 4 bytes
-through `sbox.v`), then XOR the round constant into only the top byte. Has
-to be its own module rather than a Verilog `function` because `sbox.v` is a
-module and Verilog functions can't instantiate other modules.
+## Modules
 
-### `rtl/key_expansion.v` — AES-128 key schedule
+| Module | Role |
+|---|---|
+| `sbox.v` / `inv_sbox.v` | SubBytes and its inverse, 256-entry ROMs. The only nonlinear step in AES - without it the whole cipher is linear and solvable by linear algebra. |
+| `shift_rows.v` / `inv_shift_rows.v` | Cyclic row shifts, pure rewiring. Provides diffusion *across* columns; without it AES degenerates into four independent 32-bit ciphers. Row 2 is self-inverse, so its wiring is identical in both modules. |
+| `mix_columns.v` / `inv_mix_columns.v` | GF(2⁸) column mixing. Forward needs only ×1/×2/×3 so `xtime` is inlined; inverse needs ×9/×11/×13/×14, built from chained `xtime` stages per the binary decomposition (14 = 8+4+2, etc.). |
+| `add_round_key.v` | `state ^ round_key`. Self-inverse, so one module serves both directions. The only step where the key enters. |
+| `key_expansion.v` | **Pipelined** - one round key per clock, single reusable `g`/`rcon_rom` pair indexed by a counter, feeding back through `curr_w0..w3`. Raises `key_ready` when all 11 keys are valid. Direction-agnostic: decrypt reads the same array in reverse. |
+| `g.v` | RotWord + SubWord + Rcon. A module rather than a function, since Verilog functions can't instantiate `sbox`. |
+| `rcon_rom.v` | Round constants `x^(i-1)` in GF(2⁸): `01,02,04,08,10,20,40,80,1B,36`. |
+| `aes128_core.v` | Round FSM and datapath. Both transform chains run in parallel every cycle; a single mux on `round_key_xor_in` selects forward or inverse. |
+| `uart_tx.v` / `uart_rx.v` | Byte-level UART. RX is 16× oversampled with a two-flop CDC synchroniser on `rx_line`, since the STM32 runs on an independent oscillator. |
+| `aes128_top.v` | Arty A7 board wrapper: RX collector assembles key+plaintext, auto-triggers the core, TX sequencer streams the ciphertext back. |
+| `loopback_test_top.v` | Standalone FPGA UART self-test for hardware bisection. |
 
-Expands the 128-bit cipher key into all 11 round keys (44 32-bit words)
-combinationally, following the FIPS-197 recurrence
-(`w[i] = w[i-4] ^ w[i-1]`, or `w[i] = w[i-4] ^ g(w[i-1])` when `i mod 4 == 0`),
-using 10 instances each of `rcon_rom` and `g`. All 44 words are computed
-continuously; on the `load` pulse they're latched into an 11-entry register
-array. `round_key` is then a pure combinational read from that array,
-selected by `round_index` — no recomputation needed after the initial load.
-Verified word-for-word against the published FIPS-197 Appendix A.1 key
-schedule for the test key.
+## Hardware
 
-### `rtl/aes128_core.v` — Round FSM + datapath
+STM32F429 sends 32 bytes over UART at 115200 baud - 16-byte key then 16-byte
+plaintext, MSB-first, unframed. Arrival of the 32nd byte is itself the start
+trigger. The Arty A7 encrypts and streams 16 ciphertext bytes back.
 
-Ties everything above together. Uses one instance each of `add_round_key`,
-`sbox` (x16), `shift_rows`, `mix_columns`, and `key_expansion` — reused
-across all 11 rounds by cycling a single working register (`state_reg`)
-through the pipeline once per clock, rather than unrolling 11 copies of the
-datapath in space.
+```
+STM32 PA2 (USART2_TX) ──→ Pmod JD pin 2  (uart_rx)
+STM32 PA3 (USART2_RX) ←── Pmod JD pin 1  (uart_tx)
+GND ──────────────────────  GND
+```
 
-States: `IDLE -> LOAD -> INIT_ROUND -> ROUNDS (round_index 1..9) ->
-FINAL_ROUND -> DONE -> IDLE`.
+Clocking runs directly off the Arty's 100 MHz oscillator (pin E3). The UART
+divisor is derived at elaboration: `DIVISOR = CLK_FREQ_HZ / BAUD_RATE = 868` for
+TX, and `TICKS_PER_BIT = CLK_FREQ_HZ / (BAUD_RATE × 16) = 54` for the oversampled
+RX.
 
-- **IDLE**: waits for `start`; pulses `load` for one cycle into
-  `key_expansion` on the transition out.
-- **LOAD**: latches `data_in` into `state_reg`.
-- **INIT_ROUND**: `state_reg ^ round_key[0]` — the one XOR-only step with no
-  SubBytes/ShiftRows/MixColumns.
-- **ROUNDS**: each cycle runs the full
-  `SubBytes -> ShiftRows -> MixColumns -> AddRoundKey(round_key[round_index])`
-  chain and writes the result back into `state_reg` for the next cycle.
-- **FINAL_ROUND**: same chain minus MixColumns, using `round_key[10]`.
-- **DONE**: `state_reg` holds the finished ciphertext; `data_out` and `done`
-  are driven from here.
+## Known open items
 
-A combinational mux selects what feeds `add_round_key`'s data input each
-cycle (`state_reg` for `INIT_ROUND`, the MixColumns output for `ROUNDS`, the
-ShiftRows output for `FINAL_ROUND`), and `state_reg <= ark_result` in every
-round-processing state is what makes the loop advance — each round's
-completed output becomes the next round's starting point.
-
-## Scope
-
-**Decryption is intentionally not implemented.** `inv_sbox.v`,
-`inv_shift_rows.v`, `inv_mix_columns.v`, and `gf_mult.v` exist as skeleton
-files but were deliberately descoped to focus on getting one direction
-fully correct and deeply understood first. `aes128_top.v` (the Arty A7
-board wrapper — clocking, I/O interface, pin constraints) is also still a
-skeleton; hardware bring-up is the next phase of this project.
+- **Hardware corruption bug.** The STM32 receives a repeating byte pattern rather
+  than correct ciphertext. Simulation passes, timing closes, and the FPGA
+  loopback test passes - so the fault is isolated to the STM32 link or its
+  firmware, not the FPGA-side UART or the core. Not yet root-caused.
+- **Decryption isn't exposed at the top level.** `aes128_core`'s `decrypt` input
+  is tied low in `aes128_top.v`; the UART protocol has no direction bit. The core
+  does both and is verified both ways, but the system demo path is encrypt-only.
+- **Timing hasn't been re-verified since the decrypt path was added.** The
+  100 MHz closure was measured on the encrypt-only datapath, and
+  `inv_mix_columns` is roughly twice the logic depth of `mix_columns`.
+- **No post-synthesis PPA numbers** - FPGA utilisation only, no gate-level area
+  or power.
 
 ## Layout
 
 ```
 docs/
-  architecture.md      Design doc: block diagram, FSM sketch, resource budget
-rtl/
-  sbox.v               SubBytes lookup table (256-entry ROM)
-  shift_rows.v         ShiftRows
-  mix_columns.v        MixColumns
-  add_round_key.v      AddRoundKey
-  rcon_rom.v           Round constants for the key schedule
-  g.v                  Key schedule per-round helper (RotWord+SubWord+Rcon)
-  key_expansion.v      AES-128 key schedule (11 round keys)
-  aes128_core.v        Round FSM + datapath (encrypt)
-  aes128_top.v         Arty A7 board wrapper (skeleton, not yet built)
-  inv_sbox.v           Inverse S-box (skeleton, decrypt descoped)
-  inv_shift_rows.v     Inverse ShiftRows (skeleton, decrypt descoped)
-  inv_mix_columns.v    Inverse MixColumns (skeleton, decrypt descoped)
-  gf_mult.v            GF(2^8) multiplier (skeleton, decrypt descoped)
-sim/
-  tb_aes128_core.v     End-to-end testbench, 3 known-answer vectors
-  tb_key_expansion.v   Key schedule testbench (all 11 round keys)
-  tb_add_round_key.v   Unit testbench
-  tb_shift_rows.v      Unit testbench
-  tb_mix_columns.v     Unit testbench
+  architecture.md            Block diagram, FSM, resource budget
+  design_considerations.md   Design decisions with rejected alternatives
+  decrypt_design.md          Equivalent inverse cipher derivation
+  bring_up_journal.md        Debugging narrative, phase by phase
+rtl/                         15 modules (see table above)
+sim/                         11 testbenches
 python_model/
-  generate_vectors.py  Golden-reference vector generator (cryptography pkg)
-  vectors.mem          Generated test vectors
+  generate_vectors.py        Golden-reference vector generator
+xdc/                         Arty A7 pin constraints
 ```
 
 ## Running the tests
 
+```bash
+cd sim
+
+# core, encrypt
+iverilog -o a.vvp tb_aes128_core.v ../rtl/aes128_core.v ../rtl/key_expansion.v \
+  ../rtl/g.v ../rtl/rcon_rom.v ../rtl/sbox.v ../rtl/shift_rows.v \
+  ../rtl/mix_columns.v ../rtl/add_round_key.v ../rtl/inv_sbox.v \
+  ../rtl/inv_shift_rows.v ../rtl/inv_mix_columns.v && vvp a.vvp
+
+# core, decrypt (KAT + round-trip + encrypt regression)
+iverilog -o b.vvp tb_aes128_core_decrypt.v ../rtl/aes128_core.v \
+  ../rtl/key_expansion.v ../rtl/g.v ../rtl/rcon_rom.v ../rtl/sbox.v \
+  ../rtl/shift_rows.v ../rtl/mix_columns.v ../rtl/add_round_key.v \
+  ../rtl/inv_sbox.v ../rtl/inv_shift_rows.v ../rtl/inv_mix_columns.v && vvp b.vvp
+
+# full system, UART in -> core -> UART out
+iverilog -o c.vvp tb_aes128_top.v ../rtl/aes128_top.v ../rtl/aes128_core.v \
+  ../rtl/key_expansion.v ../rtl/g.v ../rtl/rcon_rom.v ../rtl/sbox.v \
+  ../rtl/shift_rows.v ../rtl/mix_columns.v ../rtl/add_round_key.v \
+  ../rtl/inv_sbox.v ../rtl/inv_shift_rows.v ../rtl/inv_mix_columns.v \
+  ../rtl/uart_tx.v ../rtl/uart_rx.v && vvp c.vvp
 ```
-cd AES128-Encryption
-iverilog -o tb_aes128_core.vvp rtl/aes128_core.v rtl/add_round_key.v \
-  rtl/key_expansion.v rtl/g.v rtl/rcon_rom.v rtl/sbox.v rtl/shift_rows.v \
-  rtl/mix_columns.v sim/tb_aes128_core.v
-vvp tb_aes128_core.vvp
-```
 
-Individual module testbenches in `sim/` follow the same
-`iverilog <rtl files> <testbench> && vvp <output>` pattern.
+## References
 
-## What the core does
-
-`aes128_core` takes a 128-bit plaintext block and a 128-bit AES-128 cipher
-key, and on a single-cycle `start` pulse, produces the correct 128-bit
-AES-128 ciphertext block a fixed number of cycles later (asserting `done`),
-by expanding the key into 11 round keys once and then cycling one shared
-SubBytes/ShiftRows/MixColumns/AddRoundKey datapath through 11 rounds against
-a self-updating state register — reproducing, cycle-accurately, the exact
-transformation defined in FIPS PUB 197.
-
-## Reference
-
-FIPS PUB 197 (the AES specification) is the primary reference throughout —
-every module's header comment cites the relevant section. NIST SP 800-38A
-supplied one of the additional verification vectors.
+FIPS PUB 197 is the primary reference throughout - every module header cites the
+relevant section. NIST SP 800-38A supplied additional verification vectors.

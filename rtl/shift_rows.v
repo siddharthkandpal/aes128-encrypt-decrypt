@@ -1,7 +1,7 @@
 // shift_rows.v
 // Forward ShiftRows: cyclically left-shifts row r of the 4x4 state matrix
 // by r bytes (row 0 unshifted, row 1 by 1, row 2 by 2, row 3 by 3).
-// Purely combinational rewiring — no arithmetic.
+// Purely combinational rewiring - no arithmetic.
 // Reference: FIPS-197, Section 5.1.2.
 
 module shift_rows (

@@ -5,8 +5,8 @@
 // plaintext, MSB-first, no framing) over UART. The RX collector below
 // assembles both, auto-triggers aes128_core once complete, and the TX
 // sequencer streams the 16-byte ciphertext back out. LD4 lights once the
-// FSM reaches DONE, LD5 lights once the ciphertext has actually finished
-// going out over UART -- a real end-to-end confirmation, not just "it ran."
+// FSM reaches DONE, LD5 lights once the ciphertext has finished going out
+// over UART. Two LEDs so you can tell core-done apart from transmit-done.
 //
 // Board pin mapping goes in a separate .xdc constraints file, not here.
 //

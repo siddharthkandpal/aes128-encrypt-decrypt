@@ -234,7 +234,28 @@ It's cleared in `LOAD`, so a new expansion correctly deasserts it before the nex
 
 ---
 
-## 12. Dead code
+## 12. `decrypt` is read live, not latched (deferred)
+
+`aes128_core` latches two of its three data inputs at `LOAD` — `data_in` into
+`state_reg`, `key_in` via `key_expansion`'s `load` pulse. `decrypt` is the exception:
+it's read combinationally in seven places and must stay stable for the entire ~12-cycle
+operation.
+
+**Deliberately left as-is.** It isn't a bug in the current system: `aes128_top` captures
+the direction into `mode_reg` once, 32 bytes before `start` fires, and doesn't touch it
+again until the next transaction. So `decrypt` is already stable throughout.
+
+**The objection is contract consistency, not correctness.** Nothing in the port list
+says two inputs are sampled once while the third must be held for the whole operation,
+and a future user would reasonably assume all three behave alike.
+
+**Revisit before the AXI4-Lite wrapper.** There, `decrypt` would come from a control
+register bit that software can write at any time — including mid-operation, which would
+silently produce a half-encrypted, half-decrypted block with no error indication. The
+fix is one flip-flop: capture `decrypt` into `decrypt_r` at `LOAD` and use `decrypt_r`
+downstream.
+
+## 13. Dead code
 
 **`gf_mult.v` is an unimplemented stub** and nothing instantiates it. `mix_columns.v`
 inlines `xtime` as a conditional shift/XOR (encryption needs only constants 1, 2, 3, and

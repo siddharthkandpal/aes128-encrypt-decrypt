@@ -1,8 +1,7 @@
 // inv_sbox.v
 // Inverse S-box: single-byte substitution used by InvSubBytes during
-// decryption. A genuinely different table from sbox.v, not the same one
-// read backwards -- it satisfies inv_sbox(sbox(x)) == x for all 256 x,
-// which is also how it's verified.
+// decryption. Different table from sbox.v. Verified by checking
+// inv_sbox(sbox(x)) == x for all 256 values.
 //
 // 256-entry ROM, values from FIPS-197 Figure 14, matching sbox.v's
 // structure.
