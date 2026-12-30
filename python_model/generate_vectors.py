@@ -2,22 +2,15 @@
 """
 generate_vectors.py
 
-Golden-reference vector generator for the AES-128 RTL project.
+Generates golden reference vectors for the AES-128 RTL.
 
-Uses the `cryptography` package (a trusted, independently-verified AES
-implementation) as the oracle rather than a hand-rolled Python AES -- the
-point of this project is to get the *hardware* implementation right, and you
-want a reference that you are not simultaneously debugging. If you also want
-to write your own pure-Python AES-128 as a second learning exercise, do it in
-a separate file (e.g. python_model/aes_from_scratch.py) and cross-check IT
-against this script's output too.
+Uses the `cryptography` package as the oracle rather than a hand-written Python
+AES, so the reference is not something that also needs debugging.
 
-Output: python_model/vectors.mem, one test case per 3 lines of hex
-(key / plaintext / ciphertext), consumed by sim/tb_aes128_core.v via
-$readmemh.
+Output: vectors.mem, one case per 3 lines of hex (key / plaintext / ciphertext),
+read by sim/tb_aes128_core.v via $readmemh.
 
-Usage:
-    pip install cryptography --break-system-packages   # if not already installed
+    pip install cryptography
     python3 generate_vectors.py
 """
 
@@ -47,7 +40,7 @@ def main():
     ct = encrypt_block(FIPS197_KEY, FIPS197_PT)
     vectors.append((FIPS197_KEY, FIPS197_PT, ct))
     assert ct.hex() == "69c4e0d86a7b0430d8cdb78070b4c55a", \
-        "FIPS-197 vector mismatch -- PyCryptodome install is suspect."
+        "FIPS-197 vector mismatch -- cryptography install is suspect."
 
     # Vectors 1..N: random key/plaintext pairs.
     for _ in range(NUM_RANDOM_VECTORS):
